@@ -922,6 +922,9 @@ async function checkOperation(
  * - "Marquee 적용되지 않음"(value 'still')은 같은 시간 동안 움직이지 않아야 Pass
  * 넘치는 글자가 없으면 확인 불가(null). 첫 항목에 없으면 목록 안에서 옆 항목으로 가 보며 찾는다
  */
+/** 반대 방향 키 (옆 항목에 갔다 돌아올 때) */
+const OPPOSITE_KEY: Partial<Record<RemoteKey, RemoteKey>> = { RIGHT: 'LEFT', LEFT: 'RIGHT', DOWN: 'UP', UP: 'DOWN' };
+
 async function checkMotion(
 	runner: Runner,
 	screen: string,
@@ -944,6 +947,8 @@ async function checkMotion(
 	const next = listNextKey(ctx.keyMaps?.get(screen) ?? [], no) ?? 'RIGHT';
 	let first = await sample();
 	let started = Date.now();
+	// 포커스가 방금 들어왔는가 (Marquee는 포커스가 들어온 때부터 시간을 잰다). 키로 옮겨 왔으면 방금이다
+	let fresh = false;
 	const budget = Math.min(ctx.timing.motionMaxItems, Math.max(0, (seen?.itemCount ?? 1) - 1));
 	for (let i = 0; first.overflowing === 0 && i < budget; i++) {
 		const r = await runner.session.press(next, false);
@@ -951,14 +956,47 @@ async function checkMotion(
 		if (target(r.obs, element)?.hasFocus !== true) break;
 		first = await sample();
 		started = Date.now();
+		fresh = true;
 	}
 	if (first.overflowing === 0)
 		return res(clause, check, null, `포커스한 ${element} 항목에 넘치는 글자가 없어 Marquee를 확인할 수 없음`);
+	if (!fresh && typeof check.value === 'number') {
+		// 앞서부터 포커스가 있던 항목이면 언제 들어왔는지 모른다(이미 N초가 지났을 수 있음).
+		// 옆으로 갔다가(목록 다음 방향, 안 움직이면 반대·위아래) 반대 키로 같은 항목에 돌아와 포커스를 새로 넣고 그때부터 잰다.
+		// 목록 밖(GNB 등)으로 나가도 반대 키로 같은 항목에 돌아오면 된다
+		// 같은 이름의 목록 항목끼리도 구별하도록 포커스 요소의 id·위치로 본다
+		const spot = (o: Observation): string =>
+			o.focus === null ? 'none' : JSON.stringify([o.focus.spotlightId, o.focus.tag, o.focus.rect]);
+		const before = spot(await runner.session.observe());
+		const tries = [next, OPPOSITE_KEY[next], 'DOWN', 'UP'].filter(
+			(k, i, all): k is RemoteKey => k !== undefined && all.indexOf(k) === i
+		);
+		for (const key of tries) {
+			const back = OPPOSITE_KEY[key];
+			const away = await runner.session.press(key, false);
+			record(trail, { key, focus: focusText(away.obs), stable: away.stable }, '    Marquee ');
+			if (back === undefined || spot(away.obs) === before) continue;
+			const r = await runner.session.press(back, false);
+			record(trail, { key: back, focus: focusText(r.obs), stable: r.stable }, '    Marquee ');
+			if (spot(r.obs) === before) {
+				first = await sample();
+				started = Date.now();
+				fresh = true;
+			}
+			break;
+		}
+	}
 	const { motionWaitMs, motionMarginMs, motionGapMs } = ctx.timing;
 	const waitMs = typeof check.value === 'number' ? check.value * 1000 : motionWaitMs;
 	// 기다리기 전(포커스 직후) 한 번 더: "N초 뒤 시작"인데 이미 움직이는지
 	await sleep(Math.min(motionGapMs, waitMs / 2));
 	const early = await sample();
+	// 포커스 직후에는 Marquee 묶음이 새로 그려져 넘치는 요소 수가 바뀐다(움직임 아님). 같은 요소들이 실제로 움직였는지
+	// 조금 뒤 한 번 더 재어 본다 (N초 전, 요소 수가 같을 때만)
+	await sleep(Math.min(motionGapMs / 2, Math.max(0, waitMs / 2 - motionGapMs / 2)));
+	const early2 = await sample();
+	const earlyAt = (Date.now() - started) / 1000;
+	const startedEarly = early.positions.length === early2.positions.length && compareMotion(early, early2) === 'moved';
 	await sleep(Math.max(0, started + waitMs + motionMarginMs - Date.now()));
 	const a = await sample();
 	await sleep(motionGapMs);
@@ -974,12 +1012,14 @@ async function checkMotion(
 	}
 	if (!moved)
 		return res(clause, check, 'fail', `포커스 ${sec} 뒤에도 넘치는 글자가 움직이지 않음 — Marquee 없음 (${where})`);
-	if (typeof check.value === 'number' && compareMotion(first, early) === 'moved') {
+	if (typeof check.value === 'number' && startedEarly) {
 		return res(
 			clause,
 			check,
 			'needs-review',
-			`포커스 직후부터 움직임 — ${sec} 뒤에 시작하는지 사람 확인 (${where})`
+			fresh
+				? `포커스 약 ${earlyAt.toFixed(1)}초 안에 이미 움직임 — TC는 ${sec} 뒤 시작, 사람 확인 (${where})`
+				: `포커스가 언제 들어왔는지 몰라(옆 항목으로 갔다 올 수 없음) ${sec} 뒤 시작인지 정하지 못함 (${where})`
 		);
 	}
 	return res(clause, check, 'pass', `포커스 ${sec} 뒤 넘치는 글자가 움직임 (${where})`);
