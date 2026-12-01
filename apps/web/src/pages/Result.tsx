@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { KEY_LABEL, api, counts, duration, finalStatus, labelOf, runMs, when } from '../api';
 import type { Run, Step, StepStatus } from '../api';
 import { go } from '../App';
+import { reviewGuide } from '../review';
+import type { ReviewGuide } from '../review';
 import { Chip, Deco, DistBar, SectionTitle } from '../ui';
 
 const ORACLE: Record<string, string> = { code: '코드', ai: 'AI', none: '확인 안 함' };
@@ -53,7 +55,6 @@ export function Result({ id }: { id: string | null }) {
 	const c = counts(finals);
 	const total = run.steps.length;
 	const reviews = run.steps.filter((s) => s.status === 'needs-review');
-	const decided = reviews.filter((s) => run.decisions?.[s.key] !== undefined).length;
 	const fails = finals.filter((s) => s.status === 'fail');
 	const idx = Math.max(
 		0,
@@ -61,12 +62,6 @@ export function Result({ id }: { id: string | null }) {
 	);
 	const step = run.steps[idx];
 	const pct = (n: number): string => (total === 0 ? '0' : ((n / total) * 100).toFixed(1));
-
-	const decide = (key: string, v: 'pass' | 'fail'): void => {
-		const next = { ...(run.decisions ?? {}), [key]: v };
-		setRun({ ...run, decisions: next });
-		void api.decide(run.id, next);
-	};
 
 	const stat = (cls: StepStatus, label: string, icon: string, n: number, note: string) => (
 		<div className={`stat white ${cls === 'needs-review' ? 'review' : cls === 'not-run' ? 'notrun' : cls}`}>
@@ -98,6 +93,9 @@ export function Result({ id }: { id: string | null }) {
 					<a className="btn" href="#/new">
 						↻ 다시 검수
 					</a>
+					<a className="btn" href={api.reportUrl(run.id)}>
+						⬇ 결과 보고서 (캡처 포함)
+					</a>
 					<a className="btn primary" href={api.tcUrl(run.id)}>
 						⬇ 결과 TC 엑셀 내려받기
 					</a>
@@ -118,7 +116,7 @@ export function Result({ id }: { id: string | null }) {
 					<DistBar c={c} total={total} />
 				</div>
 				<span className="small muted" style={{ whiteSpace: 'nowrap' }}>
-					확정 진행 {decided} / {reviews.length}
+					확인 필요 {reviews.length}건 · 캡처·이유·확인 방법은 결과 보고서에
 				</span>
 			</div>
 
@@ -127,34 +125,38 @@ export function Result({ id }: { id: string | null }) {
 					<SectionTitle aside="자동 판정이 애매한 항목이에요">확인 필요 목록</SectionTitle>
 					{reviews.length === 0 && <div className="card empty">확인할 항목이 없습니다.</div>}
 					{reviews.map((s) => {
-						const d = run.decisions?.[s.key];
+						// 사람이 예/아니요를 고르게 하지 않고, 캡처와 함께 이유·자동 QA가 확인한 방법을 건넨다
+						const g = reviewGuide(s);
+						const shot = g.captures[0];
 						return (
-							<div key={s.key} className={`card rcard ${d !== undefined ? 'done' : ''}`}>
-								<div style={{ flex: 1, cursor: 'pointer' }} onClick={() => setSel(s.key)}>
+							<div
+								key={s.key}
+								className={`card rcard ${s.key === sel ? 'sel' : ''}`}
+								style={{ cursor: 'pointer' }}
+								onClick={() => setSel(s.key)}
+							>
+								<div style={{ flex: 1 }}>
 									<div className="row">
 										<span className="tag">{s.key}</span>
 										<b>{label(s)}</b>
 										<Chip status="needs-review" />
 									</div>
-									<p className="reason">{s.explanation}</p>
+									<ul className="small reason" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+										{g.reasons.map((r, i) => (
+											<li key={i}>{r}</li>
+										))}
+									</ul>
 									<div className="small muted" style={{ marginTop: 6 }}>
-										판정 근거: {s.basis}
+										{g.method[0]} · 단계 상세에서 확인 방법 보기
 									</div>
 								</div>
-								<div className="btns">
-									{d === undefined ? (
-										<>
-											<button className="btn ok small" onClick={() => decide(s.key, 'pass')}>
-												✓ 통과로 확정
-											</button>
-											<button className="btn danger small" onClick={() => decide(s.key, 'fail')}>
-												✕ 실패로 확정
-											</button>
-										</>
-									) : (
-										<Chip status={d} />
-									)}
-								</div>
+								{shot !== undefined && (
+									<img
+										src={api.fileUrl(run.id, shot.name)}
+										alt={shot.caption}
+										style={{ width: 160, borderRadius: 6, alignSelf: 'center' }}
+									/>
+								)}
 							</div>
 						);
 					})}
@@ -312,6 +314,7 @@ export function Result({ id }: { id: string | null }) {
 									</p>
 									<div className="small muted">판정 근거: {step.basis}</div>
 								</div>
+								{step.status === 'needs-review' && <Guide g={reviewGuide(step)} runId={run.id} />}
 								<div className="card" style={{ marginTop: 14 }}>
 									<b style={{ color: 'var(--navy)' }}>리모컨 입력 경로</b>
 									<div className="keys" style={{ marginTop: 10 }}>
@@ -338,5 +341,48 @@ export function Result({ id }: { id: string | null }) {
 				</>
 			)}
 		</main>
+	);
+}
+
+/** 확인 필요 단계: 사람이 예/아니요를 고르는 대신, 이유와 자동 QA가 확인한 방법을 캡처와 함께 보여 준다 */
+function Guide({ g, runId }: { g: ReviewGuide; runId: string }) {
+	const [missing, setMissing] = useState<string[]>([]);
+	const list = (title: string, items: string[]) =>
+		items.length === 0 ? null : (
+			<>
+				<div className="small" style={{ fontWeight: 700, color: 'var(--navy)', margin: '12px 0 4px' }}>
+					{title}
+				</div>
+				<ul className="small" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
+					{items.map((t, i) => (
+						<li key={i}>{t}</li>
+					))}
+				</ul>
+			</>
+		);
+	// 단계 캡처는 위에 있으므로 OK 전후 캡처만 (없는 파일은 숨김)
+	const extra = g.captures.slice(1).filter((c) => !missing.includes(c.name));
+	return (
+		<div className="card" style={{ marginTop: 14 }}>
+			<b style={{ color: 'var(--navy)' }}>확인 안내</b>
+			{list('이유', g.reasons)}
+			{list('자동 QA가 확인한 방법', g.method)}
+			{list('직접 확인하려면', g.tryThis)}
+			{extra.length > 0 && (
+				<div className="row" style={{ marginTop: 12, gap: 10, alignItems: 'flex-start' }}>
+					{extra.map((c) => (
+						<figure key={c.name} style={{ margin: 0, flex: 1 }}>
+							<img
+								src={api.fileUrl(runId, c.name)}
+								alt={c.caption}
+								style={{ width: '100%', borderRadius: 6 }}
+								onError={() => setMissing((m) => [...m, c.name])}
+							/>
+							<figcaption className="small muted">{c.caption}</figcaption>
+						</figure>
+					))}
+				</div>
+			)}
+		</div>
 	);
 }

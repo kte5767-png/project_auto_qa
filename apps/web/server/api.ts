@@ -4,7 +4,10 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, extname, join, resolve } from 'node:path';
+import JSZip from 'jszip';
 import type { Plugin } from 'vite';
+import type { Run } from '../src/api';
+import { CAPTURE_DIR, reportCaptures, reportHtml } from './report';
 import { LogBuffer, markStopped, pickRunId, runIdAt, sseFrame } from './stream';
 
 /**
@@ -443,6 +446,28 @@ export function autoQaApi(): Plugin {
 								`attachment; filename*=UTF-8''${encodeURIComponent(basename(tcPath))}`
 							);
 							res.end(await readFile(tcPath));
+							return;
+						}
+						if (req.method === 'GET' && parts[2] === 'report') {
+							// 결과 보고서 (HTML + 캡처, zip). 결과 TC 엑셀과 함께 마지막에 내려받는다
+							const info = (await runInfo(basename(dir))) as Run | null;
+							if (info === null) {
+								send(res, 404, { error: '없는 실행' });
+								return;
+							}
+							const files = new Set(await readdir(dir));
+							const has = (n: string): boolean => files.has(n);
+							const zip = new JSZip();
+							zip.file('결과보고서.html', reportHtml(info, has));
+							for (const n of reportCaptures(info, has))
+								zip.file(`${CAPTURE_DIR}/${n}`, await readFile(join(dir, n)), { compression: 'STORE' });
+							const name = `${basename(info.tc, extname(info.tc))}-결과보고서-${basename(dir)}.zip`;
+							res.setHeader('content-type', 'application/zip');
+							res.setHeader(
+								'content-disposition',
+								`attachment; filename*=UTF-8''${encodeURIComponent(name)}`
+							);
+							res.end(await zip.generateAsync({ type: 'nodebuffer' }));
 							return;
 						}
 						if (req.method === 'POST' && parts[2] === 'decisions') {

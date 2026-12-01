@@ -114,7 +114,8 @@ export const api = {
 			json<{ saved: boolean }>(r)
 		),
 	fileUrl: (id: string, name: string) => `/api/runs/${id}/file/${encodeURIComponent(name)}`,
-	tcUrl: (id: string) => `/api/runs/${id}/tc`
+	tcUrl: (id: string) => `/api/runs/${id}/tc`,
+	reportUrl: (id: string) => `/api/runs/${id}/report`
 };
 
 export const STATUS_LABEL: Record<StepStatus | 'waiting' | 'running', string> = {
