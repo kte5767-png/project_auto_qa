@@ -424,6 +424,26 @@ export interface TcKeyTexts {
  * nameScope: 콜아웃 번호가 아닌 이름("추천 검색어", "GNB")으로 가리킨 대상을 찾을 요소. 기본은 elements이고,
  * 앞 화면 위에 영역이 더해진 화면(4.3)에서는 화면에 함께 보이는 앞 화면의 콜아웃을 더해 준다
  */
+/**
+ * 포커스가 든 콜아웃 요소. 여러 콜아웃이 포커스를 감싸면(목록 영역 안의 "맨 위로" 버튼처럼 겹쳐 있음)
+ * 확인하는 단계의 콜아웃(prefer, "화면#번호")이 그중에 있으면 그것, 아니면 가장 안쪽(가장 작은) 것. 크기가 같으면 등록 순서
+ */
+export function focusedCallout(
+	entries: readonly [string, ElementDef][],
+	obs: Observation,
+	prefer: string | null
+): [string, ElementDef] | undefined {
+	const focused = entries.filter(([name, e]) => e.callout !== undefined && target(obs, name)?.hasFocus === true);
+	if (focused.length <= 1) return focused[0];
+	const mine = prefer === null ? undefined : focused.find(([, e]) => e.callout === prefer);
+	if (mine !== undefined) return mine;
+	const area = (name: string): number => {
+		const r = target(obs, name)?.rect;
+		return r == null ? Number.POSITIVE_INFINITY : r[2] * r[3];
+	};
+	return focused.reduce((best, cur) => (area(cur[0]) < area(best[0]) ? cur : best));
+}
+
 export function checkSpecMove(
 	elements: Record<string, ElementDef>,
 	spec: SpecContext,
@@ -441,7 +461,7 @@ export function checkSpecMove(
 		return result(label, 'key', null, '화면설계서가 주어지지 않음 (--spec)');
 
 	const entries = Object.entries(elements);
-	const from = entries.find(([name, e]) => e.callout !== undefined && target(before, name)?.hasFocus === true);
+	const from = focusedCallout(entries, before, tc === null ? null : `${tc.screen}#${tc.no}`);
 	if (from === undefined) {
 		return result(label, 'key', null, `누르기 전 포커스(${focusText(before)})가 콜아웃과 대응된 요소에 없음`);
 	}

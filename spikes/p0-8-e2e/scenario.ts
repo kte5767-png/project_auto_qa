@@ -71,6 +71,11 @@ export interface Timing {
 	maxSearchKeys: number;
 	/** 목표가 안 보일 때(스크롤해야 나타남) 화면설계서 위치 방향으로 누를 키 수 상한 */
 	maxRevealKeys: number;
+	/**
+	 * 그 방향으로 눌러도 포커스가 이만큼 연달아 안 움직이면 멈춘다. 목록이 스크롤되는 동안 누른 키는 포커스가 바로 안 움직이기도 해서
+	 * (가상 목록이 다시 그리는 중) 한 번으로 멈추면 목록 끝까지 못 간다
+	 */
+	revealStallKeys: number;
 	/** 처음 화면으로 되돌릴 때 누를 키 수 상한 (넘으면 앱을 다시 연다, D-039) */
 	maxResetKeys: number;
 	/** 포커스 없는 층(종료 토스트 등)이 사라지기를 기다리는 최대 시간 (ms) */
@@ -93,6 +98,7 @@ export const DEFAULT_TIMING: Timing = {
 	maxReturnKeys: 3,
 	maxSearchKeys: 10,
 	maxRevealKeys: 30,
+	revealStallKeys: 2,
 	maxResetKeys: 12,
 	toastWaitMs: 4000,
 	transitionWaitMs: 8000,

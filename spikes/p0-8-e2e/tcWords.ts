@@ -64,3 +64,50 @@ export function screenByTcWords(
 	const [only] = hits;
 	return hits.length === 1 && only !== undefined && known(only) ? { screen: only, subject } : null;
 }
+
+/** 화면에 들어왔을 때의 포커스를 TC가 말한 것 (기본 포커스) */
+export interface TcEntryFocus {
+	/** 콜아웃 번호 */
+	no: string;
+	/** 첫 번째 항목 */
+	firstItem: boolean;
+	/** 근거: TC 위치와 문장 */
+	basis: string;
+}
+
+/**
+ * 화면별 기본 포커스 (TC 기준, D-046): 화면의 TC 단계 중 "선택 시"가 아닌 포커스 조건
+ * ("좌측 첫 번째 항목에 포커스되어 제공")을 가진 콜아웃이 하나뿐이면 그것. 여럿이면 정하지 않는다.
+ * focusClauses: 단계마다 (조건 문장, 묶음 이름) 중 포커스 조건만 — 문장 나누기는 판정 패키지가 한다
+ */
+export function tcEntryFocus(
+	cases: readonly TcCase[],
+	focusClauses: (expected: string) => { text: string; section: string | null }[]
+): Map<string, TcEntryFocus> {
+	const found = new Map<string, TcEntryFocus[]>();
+	for (const c of cases) {
+		const screen = c.specRef?.screenId;
+		if (screen == null || screen === '') continue;
+		for (const s of c.steps) {
+			const no = s.targetRef?.callout;
+			if (no === undefined) continue;
+			for (const cl of focusClauses(s.expected ?? '')) {
+				if (/선택/.test(cl.section ?? '')) continue;
+				const list = found.get(screen) ?? [];
+				if (!list.some((f) => f.no === no))
+					list.push({
+						no,
+						firstItem: /첫\s*번째|first/i.test(cl.text),
+						basis: `TC ${c.sheet}!${s.row} "${cl.text}"`
+					});
+				found.set(screen, list);
+			}
+		}
+	}
+	const out = new Map<string, TcEntryFocus>();
+	for (const [screen, list] of found) {
+		const [only] = list;
+		if (list.length === 1 && only !== undefined) out.set(screen, only);
+	}
+	return out;
+}
