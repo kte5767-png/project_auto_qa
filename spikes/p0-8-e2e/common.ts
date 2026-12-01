@@ -19,6 +19,7 @@ import {
 	expectAfterKey,
 	expectedItemIndex,
 	matchByName,
+	nameScore,
 	navScreenFromSpec,
 	overrideKeyTexts,
 	resolveAbsentCondition,
@@ -525,7 +526,20 @@ export function checkSpecMove(
 		else {
 			// 요소 이름이 아니면 화면에 보이는 목록 항목 글자에서 찾는다 ("[►] "Driving" 카테고리에 포커스" → 카테고리 목록의 "Driving 1")
 			const hit = itemByText(name, before, Object.entries(nameScope));
-			if (hit === null) return result(clause, 'key', null, `"${name}"에 대응된 요소가 없음`);
+			if (hit === null) {
+				// 이 화면 요소가 아닌 이름(다른 화면의 탭 등): 누른 뒤 포커스한 요소의 글자가 그 이름과 맞으면 TC대로.
+				// 안 맞으면 어디여야 하는지 모르므로 정하지 않는다 (Fail로 추측하지 않음)
+				const focusedText = after.focus?.text ?? '';
+				if (focusedText !== '' && nameScore(name, focusedText, spec.options) >= spec.options.minNameScore) {
+					return result(
+						clause,
+						'key',
+						'pass',
+						`${KEY_LABEL[key]} → ${focusText(after)} (${basisName}대로, 포커스한 요소 글자 "${focusedText}"가 "${name}"과 맞음${specNote})`
+					);
+				}
+				return result(clause, 'key', null, `"${name}"에 대응된 요소가 없음`);
+			}
 			const [itemOwner, found, itemText] = hit;
 			const got = target(after, itemOwner[0]);
 			// 같은 목록의 항목 이름은 TC를 쓸 때 데이터의 예시다. 같은 목록이면 키 방향의 옆 항목으로 보고 이름 차이는 설명에 남긴다
@@ -575,8 +589,27 @@ export function checkSpecMove(
 	const rowOk =
 		row === null || (fromY !== null && toY !== null && (row === 'below' ? toY > fromY + 1 : toY < fromY - 1));
 	const wantText = `${wantName}${index === null ? (row === null ? '' : ` ${row === 'below' ? '아래' : '위'} 줄`) : `[${index}]`}`;
-	const ok = got?.hasFocus === true && (index === null || got.focusItem === index) && rowOk;
+	// 화면설계서 콜아웃이 줄의 라벨("Closed Caption")을 가리키고 포커스는 그 줄 오른쪽 조작 요소(스위치)에 가는 경우.
+	// 포커스한 요소가 다른 콜아웃이면 아니다 (검색창 오른쪽의 옵션 메뉴는 라벨의 조작 요소가 아니라 다른 콜아웃)
+	const control =
+		got?.hasFocus !== true &&
+		focusedCallout(entries, after, null) === undefined &&
+		index === null &&
+		row === null &&
+		got?.rect != null &&
+		after.focus !== null &&
+		labelControl(got.rect, after.focus.rect, after.viewport[0]);
+	const ok = (got?.hasFocus === true && (index === null || got.focusItem === index) && rowOk) || control;
 	const actual = focusText(after);
+	if (ok && control) {
+		return result(
+			clause,
+			'key',
+			'pass',
+			`${KEY_LABEL[key]} → ${actual} (${basisName}대로 — ${wantName}은 줄의 라벨이고 포커스는 같은 줄 오른쪽 조작 요소${specNote})`,
+			wantName
+		);
+	}
 	if (exp.estimated) {
 		return result(
 			clause,
@@ -593,6 +626,21 @@ export function checkSpecMove(
 				'fail',
 				`${KEY_LABEL[key]} 후 포커스가 ${basisName}와 다름: 기대 ${wantText} / 실제 ${actual}${specNote}`
 			);
+}
+
+/**
+ * 포커스한 요소가 라벨 줄의 조작 요소인가: 세로 가운데가 라벨 높이 안이고, 라벨 오른쪽 끝 뒤에서 시작하며,
+ * 라벨과의 거리가 화면 폭의 절반보다 가깝다 (설정 화면의 "이름 …… 스위치" 줄)
+ */
+export function labelControl(
+	label: readonly [number, number, number, number],
+	focus: readonly [number, number, number, number],
+	viewportWidth: number
+): boolean {
+	const [lx, ly, lw, lh] = label;
+	const [fx, fy, , fh] = focus;
+	const center = fy + fh / 2;
+	return lh > 0 && center >= ly && center <= ly + lh && fx >= lx + lw && fx - (lx + lw) < viewportWidth / 2;
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { Observation, ObservedTarget } from '@auto-qa/focus';
 import { describe, expect, it } from 'vitest';
-import { absenceSubject, focusedCallout, itemByText } from './common';
+import { absenceSubject, focusedCallout, itemByText, labelControl } from './common';
 
 /** 합성 관찰 (회사 자료 아님): 카테고리 목록과 결과 목록 */
 function list(name: string, items: string[], focusItem = -1): ObservedTarget {
@@ -107,5 +107,16 @@ describe('focusedCallout', () => {
 	it('하나면 그것, 없으면 없음', () => {
 		expect(focusedCallout(entries, o([at('머리', [0, 0, 10, 10], true)]), null)?.[0]).toBe('머리');
 		expect(focusedCallout(entries, o([at('머리', [0, 0, 10, 10], false)]), null)).toBeUndefined();
+	});
+});
+
+describe('labelControl', () => {
+	it('라벨 줄 오른쪽에서 시작하고 세로 가운데가 라벨 높이 안이면 그 줄의 조작 요소', () => {
+		expect(labelControl([700, 220, 270, 120], [1500, 260, 80, 40], 1920)).toBe(true);
+	});
+	it('다른 줄이거나, 라벨 왼쪽이거나, 너무 멀면 아님', () => {
+		expect(labelControl([700, 220, 270, 120], [1500, 400, 80, 40], 1920)).toBe(false);
+		expect(labelControl([700, 220, 270, 120], [100, 260, 80, 40], 1920)).toBe(false);
+		expect(labelControl([0, 220, 100, 120], [1500, 260, 80, 40], 1920)).toBe(false);
 	});
 });

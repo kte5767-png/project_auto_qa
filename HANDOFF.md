@@ -1,7 +1,7 @@
 # 인수인계 (다음 작업자용)
 
 이 저장소는 여러 AI가 번갈아 작업합니다. 작업을 시작하기 전에 이 파일을 읽고, 끝낼 때 맨 아래 "작업 기록"에 한 줄을 남기고 이 파일을 고쳐 주세요.
-기준 시각: 2026-12-02 00:10 KST · 브랜치 `feat/flight-card-exception` (그 전 PR #36·#37·#38은 main에 머지됨, #34 닫음) · 작성: Claude
+기준 시각: 2026-12-02 01:50 KST · 브랜치 `feat/settings-sheet` (그 전 PR #36~#39는 main에 머지됨, #34 닫음) · 작성: Claude
 
 ## 1. 무엇을 만드는가 (고정 기획 D-044 — 사용자 승인 없이 바꾸지 않음)
 
@@ -31,11 +31,26 @@
 남은 불일치(전체 UX 기준): 3(VKB 정책, TV) · 7(4.1.1 자동 완성, TV) · 24(사용자 판단: TC와 앱이 달라 Fail이 맞음 → 원본 QA와는 항상 불일치) · 34(사용자 판단: TV에서 정할 때까지 Fail). 남은 넷 모두 사용자가 정했거나 TV 전용이라 브라우저에서는 더 올릴 것이 없음.
 다음 목표: 다른 시트로 범용성 확인 (아래 4번).
 
+**다른 시트 (범용성)** — 시트별 자동 판정 단계(사람 P/F 있는 것)와 원본 QA와 같은 판정:
+
+| 시트 (장)                                              | 같은 판정      | 틀린 Pass | 틀린 Fail | 비고                                                                                                                                                |
+| ------------------------------------------------------ | -------------- | --------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settings (7), 자동 프로필 `--screen 7` 처음 (12-02)    | 0 (화면 0개)   | 0         | 0         | 이동 지도로 7장에 들어가는 선이 없음                                                                                                                |
+| Settings (7), 메뉴 진입·탭·이전 페이지·라벨 줄 (12-02) | **5/16 (31%)** | 0         | 0         | 남은 것: 7.3.2~7.3.4 진입(검색어 입력 가족 화면) 4단계, "포커스/선택 시 우측에 … 정보 제공" 확인 3단계, 2(콜아웃 없는 단계), 5·61, 19(VKB 정책, TV) |
+
+시트 크기 (자동 단계 수): Home 171, My Luggage 67, Destinations 52, Policy 43, Video Player 29, Search 23, Settings 23, General 18, Account 5, Exit App 2. Autoplay(Settings!33~47)는 TC에 화면설계서 참조가 없어 선택되지 않음.
+
 ## 3. 이번에 한 것
+
+브랜치 `feat/settings-sheet` (Settings 시트로 범용성 확인):
+
+- 메뉴로 들어가는 장: TC "GNB -> Settings 버튼 선택 시" + 씨앗 GNB 경로 → 7.1 진입 (`menuEntry.ts`), 탭 화면(7.3·7.5·7.6)은 메뉴 화면에서 같은 글자의 포커스 요소로, 그 뒤는 이동 지도대로 (`extendPlan`)
+- "이전 페이지로 이동" = 앞 화면(from), "3-1)스크롤에 포커스 된 상태에서" 하위 묶음은 다른 요소의 키(`focusSubject`, 묶음 제목 "N-M)" 인식), 다른 화면 이름을 부른 키 대상은 포커스한 요소 글자로만 Pass, 라벨 줄의 조작 요소(`labelControl`)
+- Search 회귀 없음: 자동 프로필 다시 만들어도 이전과 차이 0
 
 브랜치 `feat/flight-card-exception` (Search!46·47):
 
-- 단계마다 다른 테스트 데이터: `testData`의 `이름@화면#콜아웃`이 그 단계에서만 이름을 대신함 (`stepData.ts`). 데이터가 다르면 같은 화면이어도 다시 들어감. 씨앗 `Downloadsprofile-d.local.json`에 `query@4.5#3-1`·`query@4.5#4` = `inche` 추가(백업 `profile-d.local.before-stepdata.json`)
+- 단계마다 다른 테스트 데이터: `testData`의 `이름@화면#콜아웃`이 그 단계에서만 이름을 대신함 (`stepData.ts`). 데이터가 다르면 같은 화면이어도 다시 들어감. 씨앗 `Downloads\profile-d.local.json`에 `query@4.5#3-1`·`query@4.5#4` = `inche` 추가(백업 `profile-d.local.before-stepdata.json`)
 - 목록 예외 항목 "(3-1)": 목록 콜아웃 3 + TC 자리표시 제목 `{City} Flight Deals` → 그 글자를 가진 항목 (손 연결 없음). 화면 밖이면 키로 찾아감. 제목은 문형 맞추기, "좌상단 … 미노출"은 다른 항목 모서리와 비교 (`packages/focus/src/corner.ts`, ES2017)
 - "맨 위로" 버튼: 자동 프로필에서 그 콜아웃의 데이터(`inche`)로 다시 들어가 찾음. 다시 찾기 루프가 포커스 이름이 같으면 멈추던 버그 수정(실제 요소·위치로 비교). 실행 때는 그려지지 않은 목표를 추정 길보다 먼저 위치 쪽으로 찾아감, `timing.revealStallKeys`(2)
 - 기본 포커스 판정은 TC 먼저 (`tcEntryFocus`: Search!45 "좌측 첫 번째 항목에 포커스되어 제공"), 겹친 콜아웃의 키 확인은 단계 콜아웃·가장 안쪽 (`focusedCallout`)
@@ -97,6 +112,7 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 
 ## 7. 작업 기록 (최신이 위)
 
+- 2026-12-02 Claude: Settings 시트 범용성 1차 — 메뉴 진입·탭·이전 페이지·하위 묶음·라벨 줄 → Settings 5/16·틀린 Pass/Fail 0, Search 19/23 그대로(조건별 차이 0)·틀린 TC 17/17. 라벨 줄 규칙이 처음엔 Search!23 틀린 TC를 놓쳐(다른 콜아웃) 좁혔고, 하위 묶음 규칙이 Search!31·34·45 키를 빼던 것을 첫 키 묶음은 늘 제 것으로 고침. 브랜치 `feat/settings-sheet`.
 - 2026-12-02 Claude: Search!46·47 Pass (단계 데이터 `inche`, 목록 예외 항목, 모서리 비교, TC 기본 포커스, 겹친 콜아웃) → Search 19/23(83%)·틀린 Pass 0·틀린 TC 17/17. 브랜치 `feat/flight-card-exception`.
 - 2026-12-01 Claude: 확인 필요를 캡처+이유+확인한 방법으로 보여 주고 결과 보고서 zip 내려받기 추가 (브랜치 `feat/review-guide-report`). 항공권 검색어 `inche` 받음.
 - 2026-12-01 Claude: PR #36 머지·#34 닫음. Search!23을 TC 글 규칙으로 Pass → Search 17/23·틀린 Pass 0, 틀린 TC 16/16 검출. 브랜치 `feat/tc-words-arrival`.

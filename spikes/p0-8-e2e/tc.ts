@@ -48,6 +48,7 @@ import {
 	checkMaxCount,
 	checkPresence,
 	checkToggle,
+	focusSubject,
 	parseToggleConsequence,
 	sameToggle,
 	splitClauses,
@@ -148,7 +149,7 @@ import {
 	resetConfig,
 	validateProfile
 } from './profile';
-import type { AppProfile, ElementRegistry, ScreenDef } from './profile';
+import type { AppProfile, CalloutDef, ElementRegistry, ScreenDef } from './profile';
 import {
 	DEFAULT_AUTO_OPTIONS,
 	PENDING_DETECT,
@@ -157,6 +158,7 @@ import {
 	charLimitOf,
 	chooseDetects,
 	edgeEntry,
+	extendPlan,
 	inChapter,
 	inputCallout,
 	limitPlan,
@@ -168,6 +170,7 @@ import {
 	settleDetect
 } from './autoProfile';
 import type { AutoPlanItem } from './autoProfile';
+import { menuEntry, tabTarget, tcMenuTargets } from './menuEntry';
 import { DEFAULT_TIMING, parseCalloutRef } from './scenario';
 import type { ElementDef, EntryStep, Timing } from './scenario';
 
@@ -1996,9 +1999,29 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 					}
 					break;
 				}
-				case 'key':
+				case 'key': {
+					// 키 묶음이 둘 이상일 때 뒤 묶음이 "3-1)스크롤에 포커스 된 상태에서"처럼 다른 요소의 포커스 상태면
+					// 이 콜아웃의 키가 아니다. 첫 키 묶음은 늘 이 콜아웃의 것 ("좌측 첫 번째 콘텐츠에 포커스 된 상태에서")
+					const subject = focusSubject(clause.section);
+					const firstKeySection = clauses.find((c) => c.key !== null)?.section ?? null;
+					const mine =
+						clause.section === firstKeySection ||
+						subject === null ||
+						calloutNames.some((n) => nameScore(subject, n, ctx.options) >= ctx.options.minNameScore);
+					if (!mine) {
+						results.push(
+							res(
+								clause,
+								check,
+								null,
+								`"${subject ?? ''}"에 포커스 된 상태의 키 — 그 요소로 옮겨 확인하는 것은 아직 없음`
+							)
+						);
+						break;
+					}
 					keyChecks.push({ clause, check });
 					break;
+				}
 				case 'transition':
 					okChecks.push({ clause, check, after: 'transition' });
 					break;
@@ -2238,7 +2261,11 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 					);
 					continue;
 				}
-				const byName = namedScreen(ctx.profile, clause.text, screen);
+				// "이전 페이지로 이동": 이 화면에 들어온 앞 화면 (프로필 from)
+				const previous = /이전\s*(?:페이지|화면)|previous\s*(?:page|screen)/i.test(clause.text)
+					? (ctx.profile.screens[screen]?.from ?? null)
+					: null;
+				const byName = namedScreen(ctx.profile, clause.text, screen) ?? previous;
 				// 이름으로 못 정하면: 문장이 부른 것("… 메뉴 제공")을 자기 TC 글에 쓰는 화면이 하나뿐일 때 그 화면
 				const byWords =
 					byName === null && ctx.tcTexts !== undefined
@@ -2809,7 +2836,8 @@ async function autoMain(
 	specNavs: ReadonlyMap<string, NavScreen>,
 	specFiles: readonly string[],
 	options: KeyMapOptions,
-	tcLimits: ReadonlyMap<string, number> = new Map()
+	tcLimits: ReadonlyMap<string, number> = new Map(),
+	cases: readonly TcCase[] = []
 ): Promise<void> {
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 	const out = join(resolve(cwd, values.out), `auto-${stamp}`);
@@ -2837,6 +2865,32 @@ async function autoMain(
 	const plan = limitPlan(planAutoEntries(graph, profile), (id) => inChapter(id, values.screen));
 	const query = seedQuery(profile);
 	const auto = seedOf(profile);
+	const planned = new Set(plan.map((p) => p.screen));
+	// 이동 지도로 이 장에 들어가는 화면이 없으면: TC "메뉴 -> 항목 선택"과 씨앗 메뉴 경로로 진입을 만든다 (menuEntry.ts)
+	if (!plan.some((p) => inChapter(p.screen, values.screen))) {
+		const head = plan.length;
+		for (const t of tcMenuTargets(cases, (id) => inChapter(id, values.screen))) {
+			if (planned.has(t.screen)) continue;
+			const made = menuEntry(profile, t.menu, t.item);
+			if (made === null) {
+				console.log(`  ${t.screen}: ${t.basis} — 씨앗에 "${t.menu}" 메뉴 경로가 없어 진입을 만들지 못함`);
+				continue;
+			}
+			auto.elements = { ...auto.elements, [made.element[0]]: made.element[1] };
+			plan.push({
+				screen: t.screen,
+				from: null,
+				entry: made.entry,
+				source: 'menu',
+				edge: null,
+				note: `${t.basis} → 씨앗 메뉴 경로`
+			});
+			planned.add(t.screen);
+		}
+		extendPlan(graph, plan, planned, head);
+	}
+	// 탭·섹션 화면(이 장에서 들어오는 선이 없는 화면)으로 들어갈 콜아웃 (메뉴 화면 스냅숏에서 정함). 진입 전에 이것만 넣어 둔다
+	const tabSeeds = new Map<string, { no: string; def: CalloutDef }>();
 	if (query !== null) auto.testData = { ...auto.testData, [DEFAULT_AUTO_OPTIONS.queryKey]: query };
 	const keyMaps = new Map<string, KeyAction[]>();
 	for (const [screen, nav] of specNavs) keyMaps.set(screen, buildKeyMap(nav, options));
@@ -2937,12 +2991,13 @@ async function autoMain(
 			}
 			const from = source === 'seed' && item.source === 'auto' ? given?.from : (item.from ?? undefined);
 			const detect = item.from === null ? (given?.detect ?? PENDING_DETECT) : PENDING_DETECT;
+			const seeded = tabSeeds.get(screen);
 			use(screen, {
 				...((names.get(screen) ?? []).length === 0 ? {} : { names: names.get(screen) }),
 				detect,
 				...(from === undefined ? {} : { from }),
 				entry: [],
-				callouts: {}
+				callouts: seeded === undefined ? {} : { [seeded.no]: seeded.def }
 			});
 			(auto.screens[screen] as ScreenDef).entry = known(screen, entry);
 			console.log(`  ${screen} ${nav.title ?? ''} ← ${from ?? '(첫 화면)'} [${source}] ${note}`);
@@ -3040,8 +3095,43 @@ async function autoMain(
 			}
 			links.set(screen, link);
 			snaps.set(screen, snap);
+			if (item.source === 'menu') {
+				// 같은 장에서 들어오는 선이 없는 화면 = 이 메뉴 화면의 탭·섹션: 자기 콜아웃 ①(같은 글자 요소)로 포커스를 옮겨 들어간다
+				const head = plan.length;
+				for (const [id, tabNav] of specNavs) {
+					if (planned.has(id) || !inChapter(id, values.screen) || tabNav.callouts.length === 0) continue;
+					if (graph.edges.some((e) => e.to === id)) continue;
+					const target = tabTarget(tabNav, snap);
+					if (target === null) {
+						console.log(
+							`    ${id}: 메뉴 화면에서 콜아웃 이름과 같은 글자의 요소를 하나로 찾지 못해 탭 진입을 만들지 않음`
+						);
+						continue;
+					}
+					tabSeeds.set(id, {
+						no: target.no,
+						def: { ...target.def, name: tabNav.callouts.find((x) => x.no === target.no)?.names[0] ?? '' }
+					});
+					plan.push({
+						screen: id,
+						from: screen,
+						entry: [{ focus: `#${target.no}` }],
+						source: 'tab',
+						edge: null,
+						note: `${screen}에서 콜아웃 ${target.no}로 (탭)`
+					});
+					planned.add(id);
+				}
+				extendPlan(graph, plan, planned, head);
+			}
 			use(screen, autoScreen({ ...item, entry, from: from ?? null }, detect, link, names.get(screen) ?? []));
 			(auto.screens[screen] as ScreenDef).entry = known(screen, entry);
+			// 탭으로 들어간 콜아웃은 글자·포커스로 고른 요소를 그대로 둔다 (다시 이은 결과가 그 안의 글자 요소라 포커스가 안 맞을 수 있음)
+			const tabSeed = tabSeeds.get(screen);
+			if (tabSeed !== undefined) {
+				(auto.screens[screen] as ScreenDef).callouts[tabSeed.no] = tabSeed.def;
+				ctx.registry = buildRegistry(auto);
+			}
 			done.push({ item: { ...item, entry, from: from ?? null }, source, note });
 		}
 	} finally {
@@ -3162,9 +3252,11 @@ async function main(): Promise<void> {
 		const named = new Map(specNavs);
 		// 화면별 입력 글자 수 상한 (TC 기대 결과 "최대 입력 가능 글자 수: N자"): 글자 수 초과 화면으로 가는 진입에 쓴다
 		const tcLimits = new Map<string, number>();
+		let tcCases: TcCase[] = [];
 		if (tcFile !== undefined) {
 			const grid = await readWorkbook(resolve(cwd, tcFile));
 			const cases = normalize(grid, suggestProfile(grid)).cases;
+			tcCases = cases;
 			const noProfile: AppProfile = { ...profile, screens: {} };
 			for (const [screen, names] of calloutNameTable(noProfile, cases)) {
 				const nav = specNavs.get(screen);
@@ -3176,7 +3268,7 @@ async function main(): Promise<void> {
 				if (screen != null && limit !== null && !tcLimits.has(screen)) tcLimits.set(screen, limit);
 			}
 		}
-		await autoMain(profile, registry, named, specFiles, options, tcLimits);
+		await autoMain(profile, registry, named, specFiles, options, tcLimits, tcCases);
 		return;
 	}
 	if (values.link) {

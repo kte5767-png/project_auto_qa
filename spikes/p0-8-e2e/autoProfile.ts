@@ -148,8 +148,11 @@ export interface AutoPlanItem {
 	from: string | null;
 	/** 씨앗 진입 (auto면 앞 화면을 읽은 뒤 edgeEntry로 만든다) */
 	entry: EntryStep[];
-	/** auto: 이동 지도로 만든 진입, seed: 사람이 준 진입 (첫 화면, 또는 이동 지도로 못 가는 화면) */
-	source: 'auto' | 'seed';
+	/**
+	 * auto: 이동 지도로 만든 진입, seed: 사람이 준 진입 (첫 화면, 또는 이동 지도로 못 가는 화면),
+	 * menu: TC "메뉴 -> 항목 선택"과 씨앗 메뉴 경로로 만든 진입, tab: 메뉴 화면에서 자기 콜아웃 ①로 (menuEntry.ts)
+	 */
+	source: 'auto' | 'seed' | 'menu' | 'tab';
 	edge: ScreenEdge | null;
 	note: string;
 }
@@ -166,21 +169,7 @@ export function planAutoEntries(graph: ScreenGraph, profile: AppProfile): AutoPl
 		plan.push({ screen: id, from: null, entry: def.entry, source: 'seed', edge: null, note: '첫 화면 (씨앗)' });
 		planned.add(id);
 	}
-	for (let head = 0; head < plan.length; head++) {
-		const cur = plan[head]?.screen ?? '';
-		for (const e of graph.edges) {
-			if (e.from !== cur || planned.has(e.to)) continue;
-			plan.push({
-				screen: e.to,
-				from: cur,
-				entry: [],
-				source: 'auto',
-				edge: e,
-				note: `${e.from}#${e.callout} ${e.action === 'submit' ? '글자 확인' : 'OK'} (${e.how}${e.derived ? ', 가족 조건' : ''})`
-			});
-			planned.add(e.to);
-		}
-	}
+	extendPlan(graph, plan, planned, 0);
 	for (let changed = true; changed;) {
 		changed = false;
 		for (const [id, def] of Object.entries(profile.screens)) {
@@ -198,6 +187,25 @@ export function planAutoEntries(graph: ScreenGraph, profile: AppProfile): AutoPl
 		}
 	}
 	return plan;
+}
+
+/** 계획의 head번째부터 이동 지도를 넓이 우선으로 따라 계획을 늘린다 (계획에 이미 있는 화면은 건너뜀) */
+export function extendPlan(graph: ScreenGraph, plan: AutoPlanItem[], planned: Set<string>, head: number): void {
+	for (let h = head; h < plan.length; h++) {
+		const cur = plan[h]?.screen ?? '';
+		for (const e of graph.edges) {
+			if (e.from !== cur || planned.has(e.to)) continue;
+			plan.push({
+				screen: e.to,
+				from: cur,
+				entry: [],
+				source: 'auto',
+				edge: e,
+				note: `${e.from}#${e.callout} ${e.action === 'submit' ? '글자 확인' : 'OK'} (${e.how}${e.derived ? ', 가족 조건' : ''})`
+			});
+			planned.add(e.to);
+		}
+	}
 }
 
 /**
