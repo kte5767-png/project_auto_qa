@@ -68,13 +68,24 @@ import {
 	linkScreenToApp,
 	defaultFocusTarget,
 	matchByName,
+	needsReveal,
 	nameScore,
 	overrideKeyTexts,
 	parseOperation,
 	planRoute,
+	revealKey,
+	revealedLink,
 	withCalloutNames
 } from '@auto-qa/planner';
-import type { AppScreenLink, KeyAction, KeyMapOptions, NavScreen, OperationPlan } from '@auto-qa/planner';
+import type {
+	AppCalloutLink,
+	AppScreenLink,
+	KeyAction,
+	KeyMapOptions,
+	NavCallout,
+	NavScreen,
+	OperationPlan
+} from '@auto-qa/planner';
 import type { SpecKey } from '@auto-qa/spec';
 import {
 	listValuesAt,
@@ -134,10 +145,13 @@ import {
 	DEFAULT_AUTO_OPTIONS,
 	PENDING_DETECT,
 	autoScreen,
+	charLimitIn,
 	charLimitOf,
 	chooseDetects,
 	edgeEntry,
+	inChapter,
 	inputCallout,
+	limitPlan,
 	planAutoEntries,
 	sameView,
 	seedOf,
@@ -2623,6 +2637,33 @@ async function linkMain(
 }
 
 /**
+ * 스크롤해야 보이는 콜아웃 찾기: 지금 포커스에서 목업 위치 쪽 방향키를 누르며(최대 maxKeys번, 포커스가 더 안 움직이면 멈춤)
+ * 화면마다 그 콜아웃을 다시 이어 본다. 처음 화면에 없던 요소가 하나로·안정적으로 맞으면 그 연결 (@auto-qa/planner revealedLink)
+ */
+async function revealCallout(
+	runner: Runner,
+	driver: Driver,
+	call: NavCallout,
+	before: DomSnapshot,
+	maxKeys: number
+): Promise<AppCalloutLink | null> {
+	const focused = before.nodes.find((n) => n.focused);
+	if (focused === undefined || call.rect === null) return null;
+	const key = revealKey(focused.rect, call.rect);
+	let last: string | null = null;
+	for (let i = 0; i < maxKeys; i++) {
+		const { obs } = await runner.session.press(key, false);
+		const after = await takeDomSnapshot(driver, {});
+		const found = revealedLink(call, before, after);
+		if (found !== null) return found;
+		const now = focusText(obs);
+		if (now === last) return null;
+		last = now;
+	}
+	return null;
+}
+
+/**
  * 자동 프로필 만들기 (D-043 ③④ "손 매핑 없이"): 주어진 프로필에서 씨앗(앱 주소·첫 화면까지 가는 길·공통 요소·되돌리기·
  * 테스트 데이터)만 쓰고, 첫 화면부터 화면설계서 이동 지도를 따라 들어가며 화면마다 콜아웃 선택자(자동 연결), 진입 경로(이동 지도),
  * 화면 표시(화면끼리 비교)를 만든다. 주어진 프로필의 콜아웃 대응은 채점 정답으로만 쓴다.
@@ -2633,7 +2674,8 @@ async function autoMain(
 	registry: ElementRegistry,
 	specNavs: ReadonlyMap<string, NavScreen>,
 	specFiles: readonly string[],
-	options: KeyMapOptions
+	options: KeyMapOptions,
+	tcLimits: ReadonlyMap<string, number> = new Map()
 ): Promise<void> {
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 	const out = join(resolve(cwd, values.out), `auto-${stamp}`);
@@ -2657,7 +2699,8 @@ async function autoMain(
 	const graphScreens = await loadGraphScreens(specFiles);
 	const graph = buildScreenGraph(graphScreens);
 	const names = screenNamesFrom(graph);
-	const plan = planAutoEntries(graph, profile);
+	// TC가 보는 장(--screen)의 화면과 거기로 가는 앞 화면만 (전체 내보내기의 다른 장 화면은 들어가지 않음)
+	const plan = limitPlan(planAutoEntries(graph, profile), (id) => inChapter(id, values.screen));
 	const query = seedQuery(profile);
 	const auto = seedOf(profile);
 	if (query !== null) auto.testData = { ...auto.testData, [DEFAULT_AUTO_OPTIONS.queryKey]: query };
@@ -2684,6 +2727,7 @@ async function autoMain(
 	const snaps = new Map<string, DomSnapshot>();
 	const done: { item: AutoPlanItem; source: string; note: string }[] = [];
 	const errors: string[] = [];
+	const revealed: string[] = [];
 	const focusables = runner.reset.fingerprint.focusables;
 	const use = (screen: string, def: ScreenDef): void => {
 		auto.screens[screen] = def;
@@ -2720,7 +2764,11 @@ async function autoMain(
 						: edgeEntry(item.edge, {
 								inputCallout: input,
 								hasQuery: query !== null,
-								charLimit: charLimitOf(fromGraph, input)
+								charLimit:
+									charLimitOf(fromGraph, input) ??
+									tcLimits.get(screen) ??
+									tcLimits.get(item.from) ??
+									null
 							});
 				// 같은 앞 화면에서 똑같은 진입을 이미 다른 화면이 쓰면 (조건이 다른 같은 가족 화면을 같은 글자로) 이 화면은 만들 수 없다
 				const twin =
@@ -2788,13 +2836,28 @@ async function autoMain(
 				console.log(`    ${calloutMark(r.no)} ${r.name ?? ''} → ${r.grade} ${r.auto?.selector ?? '-'}`);
 			}
 			rows.push(...graded);
+			await writeFile(join(out, 'snapshots', `${screen}.json`), `${JSON.stringify(snap)}\n`);
+			await writeFile(join(out, 'snapshots', `${screen}.png`), await driver.screenshot());
+			// 스크롤해야 보이는 콜아웃("맨 위로" 버튼 등): 목업 위치 쪽으로 키를 눌러 새로 나타난 요소에서 다시 찾는다
+			for (const [k, c] of link.callouts.entries()) {
+				const call = nav.callouts.find((x) => x.no === c.no);
+				if (call === undefined || !needsReveal(c, call)) continue;
+				const found = await revealCallout(runner, driver, call, snap, ctx.timing.maxRevealKeys);
+				const mark = `${screen} ${calloutMark(c.no)}`;
+				if (found !== null) {
+					link.callouts[k] = found;
+					revealed.push(`- ${mark}: \`${found.selector?.selector ?? ''}\` (${found.reason})`);
+					console.log(`    ${calloutMark(c.no)} 화면을 움직여 찾음 → ${found.selector?.selector ?? '-'}`);
+				} else revealed.push(`- ${mark}: 화면을 움직여도 새로 나타난 요소에서 찾지 못함`);
+				// 화면을 움직였으므로 다음 콜아웃은 다시 들어가서 본다
+				const again2 = await runner.open(screen, [], true);
+				if (again2 !== null) break;
+			}
 			links.set(screen, link);
 			snaps.set(screen, snap);
 			use(screen, autoScreen({ ...item, entry, from: from ?? null }, detect, link, names.get(screen) ?? []));
 			(auto.screens[screen] as ScreenDef).entry = known(screen, entry);
 			done.push({ item: { ...item, entry, from: from ?? null }, source, note });
-			await writeFile(join(out, 'snapshots', `${screen}.json`), `${JSON.stringify(snap)}\n`);
-			await writeFile(join(out, 'snapshots', `${screen}.png`), await driver.screenshot());
 		}
 	} finally {
 		await runner.close();
@@ -2846,6 +2909,7 @@ async function autoMain(
 		...detectRows,
 		...(invalid.length === 0 ? [] : ['', '## 프로필 형식 오류', '', ...invalid.map((e) => `- ${e}`)]),
 		...(errors.length === 0 ? [] : ['', '## 못 들어간 화면', '', ...errors.map((e) => `- ${e}`)]),
+		...(revealed.length === 0 ? [] : ['', '## 화면을 움직여 다시 찾은 콜아웃', '', ...revealed]),
 		'',
 		...linkReportText(rows, [])
 	];
@@ -2911,6 +2975,8 @@ async function main(): Promise<void> {
 		if (specNavs === null) throw new Error('--auto에는 --spec(화면설계서 폴더)이 필요합니다');
 		// TC 파일을 함께 주면 TC 단계의 콜아웃 이름("(3) 검색 결과 리스트")도 연결 근거로 쓴다 (프로필 이름은 쓰지 않음)
 		const named = new Map(specNavs);
+		// 화면별 입력 글자 수 상한 (TC 기대 결과 "최대 입력 가능 글자 수: N자"): 글자 수 초과 화면으로 가는 진입에 쓴다
+		const tcLimits = new Map<string, number>();
 		if (tcFile !== undefined) {
 			const grid = await readWorkbook(resolve(cwd, tcFile));
 			const cases = normalize(grid, suggestProfile(grid)).cases;
@@ -2919,8 +2985,13 @@ async function main(): Promise<void> {
 				const nav = specNavs.get(screen);
 				if (nav !== undefined) named.set(screen, withCalloutNames(nav, screen, names));
 			}
+			for (const c of cases) {
+				const screen = c.specRef?.screenId;
+				const limit = charLimitIn(c.steps.map((s) => s.expected ?? ''));
+				if (screen != null && limit !== null && !tcLimits.has(screen)) tcLimits.set(screen, limit);
+			}
 		}
-		await autoMain(profile, registry, named, specFiles, options);
+		await autoMain(profile, registry, named, specFiles, options, tcLimits);
 		return;
 	}
 	if (values.link) {

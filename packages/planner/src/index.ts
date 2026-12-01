@@ -9,3 +9,4 @@ export * from './operation';
 export * from './appLink';
 export * from './screenGraph';
 export * from './screenDetect';
+export * from './reveal';

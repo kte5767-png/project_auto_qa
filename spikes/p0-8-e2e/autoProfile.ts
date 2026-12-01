@@ -116,12 +116,18 @@ export function charLimitOf(
 ): number | null {
 	const c = screen?.callouts.find((x) => x.no === callout);
 	if (c === undefined) return null;
+	return charLimitIn(
+		c.sections.flatMap((sec) => [sec.title, ...sec.items]),
+		options
+	);
+}
+
+/** 글들에서 "최대 … N자" 문형의 첫 숫자 (TC 기대 결과 "최대 입력 가능 글자 수: 255자(공백 포함)" 등). 없으면 null */
+export function charLimitIn(texts: readonly string[], options: AutoOptions = DEFAULT_AUTO_OPTIONS): number | null {
 	const re = new RegExp(options.charLimitPattern, 'i');
-	for (const sec of c.sections) {
-		for (const item of [sec.title, ...sec.items]) {
-			const n = Number(re.exec(item)?.[1] ?? Number.NaN);
-			if (Number.isInteger(n) && n > 0) return n;
-		}
+	for (const t of texts) {
+		const n = Number(re.exec(t)?.[1] ?? Number.NaN);
+		if (Number.isInteger(n) && n > 0) return n;
 	}
 	return null;
 }
@@ -193,6 +199,26 @@ export function planAutoEntries(graph: ScreenGraph, profile: AppProfile): AutoPl
 	}
 	return plan;
 }
+
+/**
+ * 진입 계획을 실행할 화면(TC가 보는 장, `--screen`)과 그 화면으로 가는 앞 화면들로 줄인다.
+ * 전체 UX 내보내기에서는 이동 지도가 다른 장(콘텐츠 상세 등)으로도 이어지는데, 그 화면은 이 실행에 필요 없다
+ */
+export function limitPlan(plan: readonly AutoPlanItem[], keep: (screen: string) => boolean): AutoPlanItem[] {
+	const need = new Set<string>();
+	const fromOf = new Map(plan.map((p) => [p.screen, p.from]));
+	for (const p of plan) {
+		if (!keep(p.screen)) continue;
+		for (let cur: string | null | undefined = p.screen; cur != null && !need.has(cur); cur = fromOf.get(cur)) {
+			need.add(cur);
+		}
+	}
+	return plan.filter((p) => need.has(p.screen));
+}
+
+/** 화면 번호가 장(접두 번호) 안에 드는가: "4" → 4, 4.2, 4.2.1 */
+export const inChapter = (screen: string, prefix: string): boolean =>
+	screen === prefix || screen.startsWith(`${prefix}.`);
 
 /** 화면 표시 후보: 그 화면 콜아웃의 자동 선택자(하나로 좁혀지고 안정적인 것), 다음으로 화면 대부분을 덮는 포커스 묶음 */
 export function detectCandidates(

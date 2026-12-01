@@ -8,6 +8,8 @@ import {
 	chooseDetects,
 	edgeEntry,
 	inputCallout,
+	inChapter,
+	limitPlan,
 	planAutoEntries,
 	sameView,
 	screenNamesFrom,
@@ -15,6 +17,7 @@ import {
 	seedQuery,
 	settleDetect
 } from './autoProfile';
+import type { AutoPlanItem } from './autoProfile';
 import type { AppProfile } from './profile';
 
 const r = (x: number, y: number, width: number, height: number): Rect => ({ x, y, width, height });
@@ -244,5 +247,28 @@ describe('화면 표시·입력란', () => {
 		expect(settleDetect(null, at).detect).toBe('.given');
 		expect(settleDetect(null, { ...at, given: null }).detect).toBe(':not(*)');
 		expect(settleDetect(shared, { ...at, current: '.seed', from: null }).detect).toBe('.seed');
+	});
+});
+
+describe('limitPlan', () => {
+	it('TC가 보는 장의 화면과 거기로 가는 앞 화면만 남긴다 (다른 장으로 이어진 화면은 들어가지 않음)', () => {
+		const item = (screen: string, from: string | null): AutoPlanItem => ({
+			screen,
+			from,
+			entry: [],
+			source: from === null ? 'seed' : 'auto',
+			edge: null,
+			note: ''
+		});
+		const plan = [
+			item('1.1', null),
+			item('4.2', '1.1'),
+			item('4.5', '4.2'),
+			item('3.7.2', '4.2'),
+			item('3.7.6', '4.5')
+		];
+		expect(limitPlan(plan, (id) => inChapter(id, '4')).map((p) => p.screen)).toEqual(['1.1', '4.2', '4.5']);
+		expect(inChapter('4', '4')).toBe(true);
+		expect(inChapter('40.1', '4')).toBe(false);
 	});
 });
