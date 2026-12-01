@@ -119,6 +119,31 @@ describe('buildScreenGraph', () => {
 		]);
 	});
 
+	it('전체 내보내기: 다른 장의 같은 제목 화면과 비기면 같은 장을, 가족에 조건 상태가 여럿이면 바탕만 있는 제목을 고른다', () => {
+		const full = buildScreenGraph([
+			...SCREENS,
+			{
+				screenId: '9.7',
+				title: '찾기 완료 - 글자 수 초과 시',
+				entryConditions: [],
+				callouts: [sel('2', '추천', ['선택한 단어가 입력된 찾기 결과 페이지로 이동'])]
+			},
+			// 다른 장(3)의 같은 제목 화면: 이름 점수가 9.6과 같다
+			{
+				screenId: '3.4',
+				title: '찾기 완료 - 찾기 결과 없음(다른 메뉴)',
+				entryConditions: [],
+				callouts: []
+			}
+		]);
+		expect(full.edges.filter((e) => e.from === '9.2' && e.callout === '2')).toMatchObject([
+			{ to: '9.5', derived: false },
+			{ to: '9.6', derived: true, condition: '찾기 결과 없음(찾기 결과가 없을 경우)' },
+			{ to: '9.7', derived: true, condition: '글자 수 초과 시' }
+		]);
+		expect(full.edges.some((e) => e.to === '3.4')).toBe(false);
+	});
+
 	it('정하지 못한 이동은 이유와 함께 남긴다 (추측하지 않음)', () => {
 		const reasons = g.unresolved.map((u) => `${u.from}#${u.callout} ${u.reason}`);
 		// 이 화면설계서에 없는 화면

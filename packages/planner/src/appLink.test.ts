@@ -471,6 +471,92 @@ describe('Enact 목록 꼴 (스크롤 칸·항목 칸으로 여러 번 감쌈)',
 	});
 });
 
+describe('가상 격자의 줄 (줄마다 번호 이름 포커스 묶음)', () => {
+	/**
+	 * 0 body, 1 패널, 2 결과 묶음(spotlight) > 3 가상 목록(spotlight) > 4 안쪽 > 5~7 줄 칸(VirtualList_listItem)
+	 * > 8~10 줄 묶음(번호 이름 container-18~20) > 11~19 카드 (줄마다 3장)
+	 */
+	const rowNames = (names: string[]): DomSnapshot =>
+		snap([
+			{ parent: -1, tag: 'body', rect: r(0, 0, 1920, 1080) },
+			{ parent: 0, rect: r(0, 0, 1920, 1080) },
+			{
+				parent: 1,
+				spotlightId: 'result-container',
+				container: true,
+				focusable: true,
+				rect: r(0, 198, 1920, 852)
+			},
+			{
+				parent: 2,
+				classes: ['VirtualList_scroll'],
+				spotlightId: 'result-grid_virtuallist',
+				container: true,
+				focusable: true,
+				rect: r(0, 198, 1920, 852)
+			},
+			{ parent: 3, rect: r(0, 198, 1920, 3000) },
+			...[0, 1, 2].map((k) => ({
+				parent: 4,
+				classes: ['VirtualList_listItem'],
+				rect: r(0, 282 + k * 370, 1920, 370)
+			})),
+			...names.map((name, k) => ({
+				parent: 5 + k,
+				classes: ['ResultGrid_groupContainer'],
+				spotlightId: name,
+				container: true,
+				focusable: true,
+				rect: r(0, 282 + k * 370, 1920, 370)
+			})),
+			...[0, 1, 2].flatMap((row) =>
+				[0, 1, 2].map((col) => ({
+					parent: 8 + row,
+					classes: ['ContentCard_card', 'spottable'],
+					spotlightId: `grid-item-${row * 3 + col}`,
+					focusable: true,
+					rect: r(98 + col * 450, 290 + row * 370, 440, 360)
+				}))
+			),
+			// 20 가상 목록 첫 칸(같은 꼴 줄 칸)에 든 카테고리 줄 21(번호 이름 묶음) > 22~23 버튼: 격자의 줄이 아니다
+			{ parent: 4, classes: ['VirtualList_listItem'], rect: r(0, 198, 1920, 68) },
+			{
+				parent: 20,
+				classes: ['CategoryBar_bar'],
+				spotlightId: 'container-17',
+				container: true,
+				focusable: true,
+				rect: r(0, 198, 1920, 68)
+			},
+			...[0, 1].map((k) => ({
+				parent: 21,
+				classes: ['CategoryBar_btn', 'spottable'],
+				focusable: true,
+				rect: r(180 + k * 220, 200, 200, 64)
+			}))
+		]);
+	const linkFirstCard = (page: DomSnapshot): ReturnType<typeof linkScreenToApp>['callouts'][number] | undefined =>
+		linkScreenToApp({ ...NAV, callouts: [callout('3', '검색 결과 리스트', [], r(98, 290, 440, 250))] }, page)
+			.callouts[0];
+
+	it('번호 이름만 있는 줄이 위아래로 반복되면 줄 하나가 아니라 격자 전체를 고르고, 항목은 줄의 항목 꼴로', () => {
+		const link = linkFirstCard(rowNames(['container-18', 'container-19', 'container-20']));
+		expect(link?.best?.node).toBe(3);
+		expect(link?.best?.refined).toContain('같은 꼴 줄 3개의 격자로 넓힘');
+		expect(link?.selector).toMatchObject({
+			selector: '[data-spotlight-id="result-grid_virtuallist"]',
+			stable: true,
+			items: '.ContentCard_card'
+		});
+	});
+
+	it('줄마다 안정적인 이름이 있으면 (쉘프) 서로 다른 영역이라 넓히지 않는다', () => {
+		const link = linkFirstCard(rowNames(['shelf-popular', 'shelf-new', 'shelf-cities']));
+		expect(link?.best?.node).toBe(8);
+		expect(link?.selector?.selector).toBe('[data-spotlight-id="shelf-popular"]');
+	});
+});
+
 describe('항목이 하나뿐인 포커스 묶음, 데이터가 든 이름', () => {
 	/** 0 body, 1 패널, 2 최근 검색어 묶음(spotlight container, 포커스 가능으로 읽힘) > 3 검색어 버튼 하나(이름에 검색어) */
 	const PAGE = snap([

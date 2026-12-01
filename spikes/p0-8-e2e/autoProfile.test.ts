@@ -4,6 +4,7 @@ import { buildScreenGraph } from '@auto-qa/planner';
 import type { AppScreenLink, GraphCallout, GraphScreen, ScreenEdge } from '@auto-qa/planner';
 import { describe, expect, it } from 'vitest';
 import {
+	charLimitOf,
 	chooseDetects,
 	edgeEntry,
 	inputCallout,
@@ -115,6 +116,37 @@ describe('planAutoEntries', () => {
 			{ press: 'OK' }
 		]);
 		expect(edgeEntry(to('9.6'), { inputCallout: null, hasQuery: true })).toContain('입력란');
+	});
+
+	it('가족 조건이 글자 수 초과면 상한을 넘는 글자, 모르는 조건이면 만들지 않는다 (평소 검색어로 다른 화면에 가지 않게)', () => {
+		const screens: GraphScreen[] = [
+			{
+				...(SCREENS[0] as GraphScreen),
+				callouts: [
+					{
+						no: '1',
+						names: ['입력창'],
+						sections: [
+							{ title: '1)표시 내용', items: ['최대 입력 가능 글자 수: 120자(공백 포함)'] },
+							{ title: '2)선택 시', items: ['VKB 호출'] }
+						]
+					},
+					sel('2', ['단어 선택 시 해당 단어가 입력된 찾기 결과 페이지로 이동'])
+				]
+			},
+			...SCREENS.slice(1),
+			{ screenId: '9.7', title: '찾기 완료 - 글자 수 초과 시', entryConditions: [], callouts: [] },
+			{ screenId: '9.9', title: '찾기 완료 - 이용 제한 시', entryConditions: [], callouts: [] }
+		];
+		const p = planAutoEntries(buildScreenGraph(screens), PROFILE);
+		const to = (id: string): ScreenEdge => p.find((x) => x.screen === id)?.edge as ScreenEdge;
+		const limit = charLimitOf(screens[0], '1');
+		expect(limit).toBe(120);
+		const at = { inputCallout: '1', hasQuery: true, charLimit: limit };
+		expect(edgeEntry(to('9.7'), at)).toEqual([{ focus: '9.2#1' }, { type: '@over-limit:120', submit: true }]);
+		expect(edgeEntry(to('9.7'), { ...at, charLimit: null })).toContain('글자 수 상한');
+		expect(edgeEntry(to('9.9'), at)).toContain('만드는 방법을 모름');
+		expect(charLimitOf(screens[0], '2')).toBeNull();
 	});
 });
 

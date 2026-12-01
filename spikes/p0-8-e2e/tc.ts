@@ -134,6 +134,7 @@ import {
 	DEFAULT_AUTO_OPTIONS,
 	PENDING_DETECT,
 	autoScreen,
+	charLimitOf,
 	chooseDetects,
 	edgeEntry,
 	inputCallout,
@@ -2710,13 +2711,27 @@ async function autoMain(
 			if (item.source === 'auto' && item.edge !== null && item.from !== null) {
 				const fromLink = links.get(item.from);
 				const fromSnap = snaps.get(item.from);
-				const made =
+				const input =
+					fromLink === undefined || fromSnap === undefined ? null : inputCallout(fromLink, fromSnap);
+				const fromGraph = graphScreens.find((g) => g.screenId === item.from);
+				let made =
 					fromLink === undefined || fromSnap === undefined
 						? '앞 화면을 읽지 못함'
 						: edgeEntry(item.edge, {
-								inputCallout: inputCallout(fromLink, fromSnap),
-								hasQuery: query !== null
+								inputCallout: input,
+								hasQuery: query !== null,
+								charLimit: charLimitOf(fromGraph, input)
 							});
+				// 같은 앞 화면에서 똑같은 진입을 이미 다른 화면이 쓰면 (조건이 다른 같은 가족 화면을 같은 글자로) 이 화면은 만들 수 없다
+				const twin =
+					typeof made === 'string'
+						? undefined
+						: done.find(
+								(d) =>
+									d.item.from === item.from &&
+									JSON.stringify(auto.screens[d.item.screen]?.entry ?? []) === JSON.stringify(made)
+							);
+				if (twin !== undefined) made = `진입이 ${twin.item.screen}과 같음 (이 화면의 조건을 만들 수 없음)`;
 				// focus 단계가 가리키는 앞 화면 콜아웃을 자동 연결이 잇지 못했으면 그 길은 못 쓴다
 				const unlinked =
 					typeof made === 'string'

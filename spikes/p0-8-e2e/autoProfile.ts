@@ -7,7 +7,7 @@
 import { isAncestorNode } from '@auto-qa/focus';
 import type { DomSnapshot } from '@auto-qa/focus';
 import { chooseDetect } from '@auto-qa/planner';
-import type { AppScreenLink, DetectChoice, ScreenEdge, ScreenGraph } from '@auto-qa/planner';
+import type { AppScreenLink, DetectChoice, GraphScreen, ScreenEdge, ScreenGraph } from '@auto-qa/planner';
 import { draftCallouts } from './linkReport';
 import type { AppProfile, ScreenDef } from './profile';
 import type { EntryStep } from './scenario';
@@ -15,6 +15,10 @@ import type { EntryStep } from './scenario';
 export interface AutoOptions {
 	/** "결과가 없을 경우"처럼 결과 없는 검색으로 가는 조건 (정규식 원문) */
 	noResultWords: string;
+	/** "글자 수 초과 시"처럼 입력 글자 수 상한을 넘기는 조건 (정규식 원문) */
+	overLimitWords: string;
+	/** 입력란 설명에서 글자 수 상한을 읽는 문형 (정규식 원문, 첫 캡처 = 숫자). "최대 입력 가능 글자 수: 255자" */
+	charLimitPattern: string;
 	/** 글자 입력 후 확인으로 가는 이동에 넣을 testData 이름 */
 	queryKey: string;
 	/** 화면 표시 후보로 볼 포커스 묶음의 최소 넓이 (화면 비율) */
@@ -23,6 +27,8 @@ export interface AutoOptions {
 
 export const DEFAULT_AUTO_OPTIONS: AutoOptions = {
 	noResultWords: '없을|없는|없음|않을|않는',
+	overLimitWords: '초과|넘을|넘는|넘어|넘칠',
+	charLimitPattern: '최대[^\\d\\n]{0,20}?(\\d+)\\s*(?:자|글자|characters?|chars?)',
 	queryKey: 'query',
 	panelAreaRatio: 0.3
 };
@@ -73,27 +79,51 @@ export function seedQuery(profile: AppProfile, options: AutoOptions = DEFAULT_AU
 
 /**
  * 이동 하나 → 진입 단계. 문장이 글자 입력을 말하고(“검색어 입력된 결과 페이지”, “입력 후 확인”) 앞 화면에 입력란 콜아웃이
- * 있으면 입력란에 글자를 넣고 확인한다 (결과 없음 조건이면 `@no-result`, 아니면 testData 검색어). 아니면 그 콜아웃에서 OK.
- * 못 만들면 이유
+ * 있으면 입력란에 글자를 넣고 확인한다 (결과 없음 조건이면 `@no-result`, 글자 수 초과 조건이면 `@over-limit:<상한>`,
+ * 아니면 testData 검색어). 아니면 그 콜아웃에서 OK. 못 만들면 이유
  */
 export function edgeEntry(
 	edge: ScreenEdge,
-	at: { inputCallout: string | null; hasQuery: boolean },
+	at: { inputCallout: string | null; hasQuery: boolean; charLimit?: number | null },
 	options: AutoOptions = DEFAULT_AUTO_OPTIONS
 ): EntryStep[] | string {
 	const noResult = edge.condition !== null && new RegExp(options.noResultWords).test(edge.condition);
+	const overLimit = !noResult && edge.condition !== null && new RegExp(options.overLimitWords).test(edge.condition);
 	const typing = edge.typed || edge.action === 'submit';
-	if (typing && at.inputCallout !== null && (noResult || at.hasQuery)) {
-		return [
-			{ focus: `${edge.from}#${at.inputCallout}` },
-			{ type: noResult ? '@no-result' : `@data:${options.queryKey}`, submit: true }
-		];
+	// 가족 조건으로 낸 이동(제목의 상태)은 그 조건을 만들 수 있을 때만 (모르는 조건에 평소 검색어를 넣으면 다른 화면으로 간다)
+	if (edge.derived && !noResult && !overLimit) return `가족 조건 "${edge.condition ?? ''}"을 만드는 방법을 모름`;
+	const limit = at.charLimit ?? null;
+	if (overLimit && limit === null) {
+		return '글자 수 초과 화면으로 가려면 글자 수 상한이 필요한데 화면설계서 입력란 설명에서 찾지 못함';
+	}
+	if (typing && at.inputCallout !== null && (noResult || overLimit || at.hasQuery)) {
+		const value = noResult ? '@no-result' : overLimit ? `@over-limit:${limit ?? 0}` : `@data:${options.queryKey}`;
+		return [{ focus: `${edge.from}#${at.inputCallout}` }, { type: value, submit: true }];
 	}
 	if (noResult) return '결과 없음 화면으로 가려면 글자를 넣을 입력란이 필요한데 앞 화면에서 찾지 못함';
+	if (overLimit) return '글자 수 초과 화면으로 가려면 글자를 넣을 입력란이 필요한데 앞 화면에서 찾지 못함';
 	if (edge.action === 'select') return [{ focus: `${edge.from}#${edge.callout}` }, { press: 'OK' }];
 	return at.hasQuery
 		? '글자 입력 후 확인으로 가는 이동인데 앞 화면에서 입력란을 찾지 못함'
 		: `글자 입력 후 확인으로 가는 이동인데 넣을 검색어(testData.${options.queryKey})가 없음`;
+}
+
+/** 입력란 콜아웃의 글자 수 상한: 화면설계서 그 콜아웃 설명에서 "최대 … N자" 문형의 숫자. 없으면 null */
+export function charLimitOf(
+	screen: GraphScreen | undefined,
+	callout: string | null,
+	options: AutoOptions = DEFAULT_AUTO_OPTIONS
+): number | null {
+	const c = screen?.callouts.find((x) => x.no === callout);
+	if (c === undefined) return null;
+	const re = new RegExp(options.charLimitPattern, 'i');
+	for (const sec of c.sections) {
+		for (const item of [sec.title, ...sec.items]) {
+			const n = Number(re.exec(item)?.[1] ?? Number.NaN);
+			if (Number.isInteger(n) && n > 0) return n;
+		}
+	}
+	return null;
 }
 
 /** 입력란 콜아웃: 고른 요소 안에 글자 입력 요소(input·textarea)가 있는 첫 콜아웃 */

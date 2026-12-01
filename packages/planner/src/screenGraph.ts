@@ -281,14 +281,28 @@ function pickInFamily(
 	const stateOf = (x: GraphScreen): string | null => (x.title === null ? null : splitTitle(x.title, options).state);
 	const empty = family.filter((x) => noResult.test(stateOf(x) ?? ''));
 	const plain = family.filter((x) => !empty.includes(x));
+	// 결과 없음이 아닌 화면이 여럿이면 상태 없이 바탕만 있는 제목("검색 완료")이 기본 화면이다
+	// (나머지 "검색 완료 - 글자 수 초과 시"는 조건이 붙은 상태)
+	const bare = plain.filter((x) => stateOf(x) === null);
 	const wantEmpty = noResult.test(want);
-	const pool = wantEmpty ? empty : plain;
+	const pool = wantEmpty ? empty : plain.length > 1 && bare.length === 1 ? bare : plain;
 	if (pool.length !== 1) return null;
 	const to = (pool[0] as GraphScreen).screenId;
 	const derived = wantEmpty
 		? []
-		: empty.map((x) => ({ to: x.screenId, condition: stateOf(x) ?? '' })).filter((d) => d.to !== to);
+		: family
+				.filter((x) => x.screenId !== to && stateOf(x) !== null)
+				.map((x) => ({ to: x.screenId, condition: stateOf(x) ?? '' }));
 	return { to, derived };
+}
+
+/** 화면 번호 앞자리가 몇 마디 같은가 ("4.2"와 "4.6" → 1, "4.2"와 "7.3.4" → 0) */
+export function sharedNumberPrefix(a: string, b: string): number {
+	const x = a.split('.');
+	const y = b.split('.');
+	let k = 0;
+	while (k < x.length && k < y.length && x[k] === y[k]) k++;
+	return k;
 }
 
 function resolveTarget(
@@ -302,19 +316,29 @@ function resolveTarget(
 	if (raw === null) return resolveCalled(text, from, screens, options);
 	const name = withoutModifiers(raw, options);
 	const want = `${condition ?? ''} ${name}`;
-	// 이 화면도 함께 본다: 결과 없음 화면에서 "검색 결과 페이지로 이동"은 이 화면이 아닌 같은 가족 화면이다
-	const scored = screens
+	// 이 화면도 함께 본다: 결과 없음 화면에서 "검색 결과 페이지로 이동"은 이 화면이 아닌 같은 가족 화면이다.
+	// 이름 점수가 비기면 이 화면과 번호 앞자리가 더 많이 같은 화면(같은 장)을 먼저 본다 — 다른 장의 같은 이름 화면은 겨루지 않는다
+	// 이 화면 자신은 형제 화면보다 가깝게 치지 않는다 (같은 부모 번호까지만 셈)
+	const depth = from.screenId.split('.').length - 1;
+	const near = (id: string): number => Math.min(sharedNumberPrefix(id, from.screenId), depth);
+	const ranked = screens
 		.map((x) => ({
 			id: x.screenId,
 			score: Math.max(0, ...screenNames(x, options).map((n) => screenNameScore(name, n, options)))
 		}))
-		.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+		.sort((a, b) => b.score - a.score || near(b.id) - near(a.id) || a.id.localeCompare(b.id));
+	const head = ranked[0];
+	const scored =
+		head === undefined
+			? ranked
+			: ranked.filter((x) => head.score - x.score >= options.nameMargin || near(x.id) >= near(head.id));
 	const [first, second] = scored;
 	const byId = new Map(screens.map((x) => [x.screenId, x]));
 	const baseOf = (x: GraphScreen): string => (x.title === null ? '' : squash(splitTitle(x.title, options).base));
+	// 가족: 제목 바탕이 같은 화면들 중 그 화면만큼 이 화면에 가까운 것 (다른 장의 같은 제목은 다른 가족)
 	const familyOf = (id: string): GraphScreen[] => {
 		const b = baseOf(byId.get(id) as GraphScreen);
-		return b === '' ? [] : screens.filter((x) => baseOf(x) === b);
+		return b === '' ? [] : screens.filter((x) => baseOf(x) === b && near(x.screenId) >= near(id));
 	};
 	if (first !== undefined && first.score >= options.minNameScore) {
 		if (second !== undefined && first.score - second.score < options.nameMargin) {
@@ -353,7 +377,11 @@ function resolveTarget(
 		f.members.push(x);
 		families.set(key, f);
 	}
-	const fams = [...families.values()].filter((f) => f.score > 0).sort((a, b) => b.score - a.score);
+	// 같은 바탕의 가족도 이 화면에 가까운 쪽 (같은 장) 먼저, 그 안의 화면만
+	const famNear = (f: { members: GraphScreen[] }): number => Math.max(0, ...f.members.map((m) => near(m.screenId)));
+	const fams = [...families.values()]
+		.filter((f) => f.score > 0)
+		.sort((a, b) => b.score - a.score || famNear(b) - famNear(a));
 	const top = fams[0];
 	const diag = {
 		name,
@@ -362,10 +390,15 @@ function resolveTarget(
 	if (top === undefined || top.score < options.minFamilyScore) {
 		return { ok: false, reason: `"${name}"과 이름이 맞는 화면이 없음`, ...diag };
 	}
-	if ((fams[1]?.score ?? 0) >= top.score) {
+	const rival = fams[1];
+	if (rival !== undefined && rival.score >= top.score && famNear(rival) >= famNear(top)) {
 		return { ok: false, reason: `"${name}" 화면을 하나로 정할 수 없음 (가족 둘 이상)`, ...diag };
 	}
-	const pick = pickInFamily(top.members, want, options);
+	const pick = pickInFamily(
+		top.members.filter((m) => near(m.screenId) >= famNear(top)),
+		want,
+		options
+	);
 	if (pick === null || pick.to === from.screenId) {
 		return { ok: false, reason: `"${name}" 가족 안에서 화면을 정할 수 없음`, ...diag };
 	}

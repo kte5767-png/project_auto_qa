@@ -4,3 +4,4 @@ dist-webos
 coverage
 .data
 pnpm-lock.yaml
+spikes/*/out

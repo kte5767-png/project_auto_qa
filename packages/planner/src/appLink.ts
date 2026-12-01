@@ -95,6 +95,11 @@ export interface AppLinkCandidate {
 	rect: Rect;
 	/** 점수를 받은 요소에서 좁히거나 넓힌 경우 그 설명 (예: "포커스 영역으로 좁힘") */
 	refined?: string;
+	/**
+	 * 목록 항목(items)을 정할 요소. 격자로 넓히면 격자 안에 다른 영역(가상 목록 첫 칸의 카테고리 줄 등)이 함께 들 수 있어,
+	 * 항목은 처음 고른 줄의 항목 꼴로 정한다
+	 */
+	itemsFrom?: number;
 }
 
 export interface AppCalloutLink {
@@ -419,7 +424,10 @@ export function linkCalloutToApp(
 		x.nodes.every((j) => best.nodes.some((i) => selfOrAncestor(snapshot, i, j)));
 	const second = alternatives.find((x) => !inside(x));
 	const ambiguous = second !== undefined && best.score - second.score < options.ambiguityMargin;
-	const selector = chooseSelector(snapshot, group, options);
+	const chosen = chooseSelector(snapshot, group, options);
+	const rowItems =
+		best.itemsFrom === undefined ? null : gridItemsSelector(snapshot, best.node, best.itemsFrom, options);
+	const selector = chosen === null || rowItems === null ? chosen : { ...chosen, items: rowItems };
 	const why = [
 		`점수 ${best.score}`,
 		`글자 ${best.text}`,
@@ -472,6 +480,65 @@ function listContainer(snapshot: DomSnapshot, cache: SnapshotCache, parent: numb
 		cur = n.parent;
 	}
 	return parent;
+}
+
+/**
+ * 격자의 줄 → 격자 전체. 가상 격자(Enact VirtualList 등)는 줄마다 포커스 묶음을 새로 만들고 번호 이름(`container-18`)을 붙인다.
+ * 그런 줄 하나는 다시 그리면 이름이 바뀌어 다시 찾을 수 없고, 콜아웃이 가리키는 것도 줄 하나가 아니라 목록 전체다.
+ * 조건: (1) 목록(포커스 항목을 담은 요소)에 하나만 맞는 안정적인 선택자가 없다 (2) 같은 항목만 담은 감싸개를 지나 올라가며
+ * 같은 꼴(태그·안정 클래스) 줄이 위아래로 여럿 있다. 안정적인 이름이 있는 줄(쉘프 "search-travel-now" 등)은 서로 다른 영역이라 넓히지 않는다
+ */
+export function gridOfRows(
+	snapshot: DomSnapshot,
+	cache: SnapshotCache,
+	list: number,
+	options: AppLinkOptions = DEFAULT_APP_LINK_OPTIONS
+): { node: number; rows: number } {
+	const same = { node: list, rows: 0 };
+	const n = snapshot.nodes[list];
+	const want = cache.focusables[list] ?? 0;
+	if (n === undefined || isItem(n) || want === 0) return same;
+	if (selectorFor(snapshot, [list], options)?.stable === true) return same;
+	const sig = (m: DomNode): string => `${m.tag}|${stableClasses(m, options).sort().join(' ')}`;
+	const listSig = sig(n);
+	// 같은 꼴 줄 칸이라도 안에 같은 꼴 줄 묶음이 든 것만 (가상 목록 첫 칸에 든 카테고리 줄 등은 다른 영역)
+	const holdsRow = (m: number): boolean => {
+		const stack = [m];
+		while (stack.length > 0) {
+			const k = stack.pop() as number;
+			const node = snapshot.nodes[k];
+			if (node !== undefined && sig(node) === listSig) return true;
+			stack.push(...(cache.children[k] ?? []));
+		}
+		return false;
+	};
+	let unit = list;
+	for (let k = 0; k <= options.containerLift; k++) {
+		const u = snapshot.nodes[unit];
+		const parent = u?.parent ?? -1;
+		if (u === undefined || parent < 0 || stableClasses(u, options).length === 0) {
+			// 클래스 없는 감싸개는 꼴을 비교할 수 없다 → 한 단계 더 올라가 본다
+			if (u === undefined || parent < 0 || (cache.focusables[parent] ?? 0) !== want) return same;
+			unit = parent;
+			continue;
+		}
+		const rows = (cache.children[parent] ?? []).filter((m) => {
+			const r = snapshot.nodes[m];
+			return r !== undefined && (cache.focusables[m] ?? 0) > 0 && sig(r) === sig(u) && holdsRow(m);
+		});
+		if (rows.length >= options.minGroup) {
+			// 위아래로 쌓인 줄이어야 한다 (옆으로 나란한 같은 꼴 묶음은 탭·버튼 줄)
+			const tops = new Set(rows.map((m) => Math.round(snapshot.nodes[m]?.rect.y ?? 0)));
+			if (tops.size !== rows.length) return same;
+			const top = listContainer(snapshot, cache, parent, options);
+			const rect = snapshot.nodes[top]?.rect;
+			if (rect === undefined || area(rect) > screenAreaOf(snapshot) * options.maxLiftAreaRatio) return same;
+			return { node: top, rows: rows.length };
+		}
+		if ((cache.focusables[parent] ?? 0) !== want) return same;
+		unit = parent;
+	}
+	return same;
 }
 
 /**
@@ -558,6 +625,13 @@ function refineCandidate(
 			}
 		}
 	}
+	// 넓힌 목록이 격자의 한 줄이면 (번호 이름만 있는 줄 묶음이 위아래로 반복) 격자 전체로
+	const row = node;
+	const grid = gridOfRows(snapshot, cache, row, options);
+	if (grid.node !== row) {
+		node = grid.node;
+		notes.push(`같은 꼴 줄 ${grid.rows}개의 격자로 넓힘`);
+	}
 	if (node === c.node) return c;
 	const n = snapshot.nodes[node];
 	if (n === undefined) return c;
@@ -569,7 +643,8 @@ function refineCandidate(
 		score: c.score,
 		rect: n.rect,
 		texts: known?.texts ?? cache.texts(node).slice(0, 5),
-		refined: notes.join(', ')
+		refined: notes.join(', '),
+		...(grid.node !== row ? { itemsFrom: row } : {})
 	};
 }
 
@@ -681,6 +756,23 @@ export function itemsSelector(
 		.sort((a, b) => b[1] - a[1] || usage(a[0]) - usage(b[0]) || a[0].localeCompare(b[0]));
 	const best = fits[0];
 	return best === undefined ? null : `.${best[0]}`;
+}
+
+/**
+ * 격자 항목: 처음 고른 줄의 항목 클래스(itemsSelector)를 격자 안에서도 그 꼴 항목에만 붙어 있을 때 쓴다
+ * (격자 안 다른 영역의 버튼은 항목이 아니다)
+ */
+export function gridItemsSelector(
+	snapshot: DomSnapshot,
+	grid: number,
+	row: number,
+	options: AppLinkOptions = DEFAULT_APP_LINK_OPTIONS
+): string | null {
+	const items = itemsSelector(snapshot, row, options);
+	if (items === null) return null;
+	const cls = items.slice(1);
+	const inside = snapshot.nodes.filter((m) => isAncestorNode(snapshot, grid, m.i) && m.classes.includes(cls));
+	return inside.length >= options.minGroup && inside.every((m) => isItem(m)) ? items : null;
 }
 
 /**
