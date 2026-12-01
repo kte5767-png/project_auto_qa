@@ -3,7 +3,7 @@ import type { DomNode, DomSnapshot } from '@auto-qa/focus';
 import { describe, expect, it } from 'vitest';
 import type { AppCalloutLink } from './appLink';
 import type { NavCallout } from './keymap';
-import { needsReveal, revealKey, revealedLink } from './reveal';
+import { borrowSameName, needsReveal, revealKey, revealedLink } from './reveal';
 
 const r = (x: number, y: number, width: number, height: number): Rect => ({ x, y, width, height });
 
@@ -128,5 +128,89 @@ describe('revealedLink', () => {
 	it('새 요소가 번호 이름 카드뿐이면 (선택자가 안정적이지 않음) 받아들이지 않는다', () => {
 		const noButton: DomSnapshot = { ...AFTER, nodes: AFTER.nodes.slice(0, 6) };
 		expect(revealedLink(TOP, BEFORE, noButton)).toBeNull();
+	});
+});
+
+describe('revealedLink: 목업 위치가 화면 밖일 때', () => {
+	it('새로 나타난 포커스 항목 중 하나로·안정적으로 정해지는 것을 가로 위치로 고른다', () => {
+		const below: NavCallout = { ...TOP, rect: r(916, 1272, 222, 74) };
+		const end = snap([
+			{ parent: -1, tag: 'body', rect: r(0, 0, 1920, 1080) },
+			{ parent: 0, spotlightId: 'result-grid', container: true, focusable: true, rect: r(0, 200, 1920, 880) },
+			...cards(280, 96),
+			{
+				parent: 0,
+				classes: ['GoTop_btn', 'spottable'],
+				spotlightId: 'go-top-button',
+				focusable: true,
+				rect: r(830, 922, 260, 72)
+			}
+		]);
+		expect(revealedLink(below, BEFORE, end)?.selector?.selector).toBe('[data-spotlight-id="go-top-button"]');
+		// 화면 안 목업이면 가로 위치만으로 고르지 않는다
+		expect(revealedLink({ ...below, rect: r(100, 100, 50, 50) }, BEFORE, end)).toBeNull();
+	});
+});
+
+describe('borrowSameName', () => {
+	const PAGE = snap([
+		{ parent: -1, tag: 'body', rect: r(0, 0, 1920, 1080) },
+		{ parent: 0, classes: ['NoResult_desc'], rect: r(680, 650, 560, 42) },
+		{ parent: 0, spotlightId: 'suggestions', container: true, focusable: true, rect: r(440, 740, 1000, 60) }
+	]);
+	const desc = { node: 1, count: 1, selector: '.NoResult_desc', unique: true, stable: true };
+	const best = {
+		node: 1,
+		nodes: [1],
+		score: 0.33,
+		text: 0.3,
+		overlap: 0.1,
+		near: 1,
+		focus: null,
+		texts: [],
+		rect: r(680, 650, 560, 42)
+	};
+	const keywords: NavCallout = {
+		no: '2',
+		names: ['추천 키워드'],
+		texts: ['예시'],
+		rect: r(548, 438, 833, 278),
+		keys: {}
+	};
+	const known = [
+		{
+			screen: '4.6',
+			no: '3',
+			names: ['추천  키워드'],
+			selector: {
+				node: 9,
+				count: 1,
+				selector: '[data-spotlight-id="suggestions"]',
+				unique: true,
+				stable: true,
+				items: '.Chip'
+			}
+		}
+	];
+
+	it('애매하게 고른 콜아웃은 다른 화면의 같은 이름 콜아웃 선택자가 이 화면에도 맞으면 그 요소로', () => {
+		const out = borrowSameName(keywords, link({ best, selector: desc, ambiguous: true }), known, PAGE);
+		expect(out?.selector).toMatchObject({ selector: '[data-spotlight-id="suggestions"]', node: 2, items: '.Chip' });
+		expect(out?.reason).toContain('4.6 3번');
+	});
+
+	it('확실하게 고른 콜아웃, 이름이 다른 콜아웃, 이 화면에 없는 선택자는 그대로', () => {
+		expect(borrowSameName(keywords, link({ best, selector: desc, ambiguous: false }), known, PAGE)).toBeNull();
+		expect(
+			borrowSameName(
+				{ ...keywords, names: ['안내 문구'] },
+				link({ best, selector: desc, ambiguous: true }),
+				known,
+				PAGE
+			)
+		).toBeNull();
+		const first = known[0] as (typeof known)[number];
+		const other = [{ ...first, selector: { ...first.selector, selector: '#none' } }];
+		expect(borrowSameName(keywords, link({ best, selector: desc, ambiguous: true }), other, PAGE)).toBeNull();
 	});
 });

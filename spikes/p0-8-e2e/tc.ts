@@ -63,6 +63,7 @@ import {
 	DEFAULT_KEYMAP_OPTIONS,
 	DEFAULT_ROUTE_OPTIONS,
 	buildKeyMap,
+	borrowSameName,
 	buildScreenGraph,
 	containedNameScore,
 	linkScreenToApp,
@@ -2838,6 +2839,33 @@ async function autoMain(
 			rows.push(...graded);
 			await writeFile(join(out, 'snapshots', `${screen}.json`), `${JSON.stringify(snap)}\n`);
 			await writeFile(join(out, 'snapshots', `${screen}.png`), await driver.screenshot());
+			// 애매하게 고른 콜아웃: 앞서 이은 다른 화면의 같은 이름 콜아웃과 같은 요소면 그것 (판이 다른 화면설계서의 목업 배치 차이)
+			const knownNames = [...links].flatMap(([sc, l]) =>
+				l.callouts.flatMap((x) =>
+					x.selector === null
+						? []
+						: [
+								{
+									screen: sc,
+									no: x.no,
+									names: specNavs.get(sc)?.callouts.find((y) => y.no === x.no)?.names ?? [],
+									selector: x.selector
+								}
+							]
+				)
+			);
+			for (const [k, c] of link.callouts.entries()) {
+				const call = nav.callouts.find((x) => x.no === c.no);
+				const borrowed = call === undefined ? null : borrowSameName(call, c, knownNames, snap);
+				if (borrowed === null) continue;
+				link.callouts[k] = borrowed;
+				revealed.push(
+					`- ${screen} ${calloutMark(c.no)}: \`${borrowed.selector?.selector ?? ''}\` (${borrowed.reason})`
+				);
+				console.log(
+					`    ${calloutMark(c.no)} 같은 이름 콜아웃의 요소로 → ${borrowed.selector?.selector ?? '-'}`
+				);
+			}
 			// 스크롤해야 보이는 콜아웃("맨 위로" 버튼 등): 목업 위치 쪽으로 키를 눌러 새로 나타난 요소에서 다시 찾는다
 			for (const [k, c] of link.callouts.entries()) {
 				const call = nav.callouts.find((x) => x.no === c.no);
@@ -2848,7 +2876,17 @@ async function autoMain(
 					link.callouts[k] = found;
 					revealed.push(`- ${mark}: \`${found.selector?.selector ?? ''}\` (${found.reason})`);
 					console.log(`    ${calloutMark(c.no)} 화면을 움직여 찾음 → ${found.selector?.selector ?? '-'}`);
-				} else revealed.push(`- ${mark}: 화면을 움직여도 새로 나타난 요소에서 찾지 못함`);
+				} else {
+					// 처음 고른 것은 애매하고 다시 그리면 바뀌는 선택자라 쓰지 않는다 (틀린 요소로 판정하지 않게, 대응 없음으로 둔다)
+					link.callouts[k] = {
+						...c,
+						best: null,
+						sameBox: [],
+						selector: null,
+						reason: `${c.reason}, 화면을 움직여도 찾지 못해 고르지 않음`
+					};
+					revealed.push(`- ${mark}: 화면을 움직여도 새로 나타난 요소에서 찾지 못함 (고르지 않음)`);
+				}
 				// 화면을 움직였으므로 다음 콜아웃은 다시 들어가서 본다
 				const again2 = await runner.open(screen, [], true);
 				if (again2 !== null) break;
