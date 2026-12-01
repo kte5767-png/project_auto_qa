@@ -9,7 +9,7 @@ import { TextInputError } from '@auto-qa/core';
 import type { Driver, RemoteKey } from '@auto-qa/core';
 import { analyzeExport, parseExport } from '@auto-qa/figma';
 import type { NormalizedFrame } from '@auto-qa/figma';
-import { observeTargets } from '@auto-qa/focus';
+import { observeTargets, takeFingerprint } from '@auto-qa/focus';
 import type { Observation, ObserveTarget, ObservedTarget } from '@auto-qa/focus';
 import type { Check, CheckKind, CheckResult, Verdict } from '@auto-qa/judge';
 import {
@@ -357,15 +357,27 @@ async function typeEntry(
 	const submit = step.submit ?? false;
 	let value: string;
 	if (submit) markStateChange(session.driver);
+	// 확인 없이 넣기만 하면 앱이 글자에 맞춰 목록을 늦게 그리기도 한다(실시간 추천). 넣기 전 포커스 요소와 비교한다
+	const before = submit ? null : (await takeFingerprint(session.driver)).items.join('|');
 	try {
 		value = (await session.driver.typeText(resolved.value, { replace: step.replace ?? true, submit })).value;
 	} catch (error) {
 		if (error instanceof TextInputError) return error.message;
 		throw error;
 	}
-	const settled = submit
-		? await session.settle(session.timing.readyTimeoutMs)
-		: { obs: await session.observe(), settled: (await session.driver.waitForStable()).stable };
+	if (before !== null) {
+		// 포커스 요소가 바뀔 때까지(앱이 반응할 때까지) 기다리되 timing.typingResponseMs를 넘기지 않는다 (반응이 없는 입력란도 있음)
+		const end = Date.now() + session.timing.typingResponseMs;
+		while (Date.now() < end && (await takeFingerprint(session.driver)).items.join('|') === before) {
+			await new Promise((r) => setTimeout(r, session.timing.pollMs));
+		}
+	}
+	// 확인을 보냈거나 앱이 반응했으면(목록이 그려지는 중) 자리 잡을 때까지 기다린다
+	const reacted = before !== null && (await takeFingerprint(session.driver)).items.join('|') !== before;
+	const settled =
+		submit || reacted
+			? await session.settle(session.timing.readyTimeoutMs)
+			: { obs: await session.observe(), settled: (await session.driver.waitForStable()).stable };
 	const cut = value === resolved.value ? '' : ` → 입력란 ${shownText(value)}`;
 	record(trail, {
 		key: null,
@@ -616,6 +628,15 @@ export function checkSpecMove(
 			'key',
 			'needs-review',
 			`키 방향으로 추정한 대상 ${wantText} / 실제 ${actual} — 사람 확인 필요${specNote}`
+		);
+	}
+	// 키 뒤 포커스가 아예 사라짐: TV(Spotlight)에서는 포커스가 없어지지 않으므로 브라우저 시뮬레이터 차이일 수 있다 → 사람 확인
+	if (!ok && after.focus === null) {
+		return result(
+			clause,
+			'key',
+			'needs-review',
+			`${KEY_LABEL[key]} 후 포커스가 사라짐 (기대 ${wantText}) — 브라우저에서만 생길 수 있어 사람 확인${specNote}`
 		);
 	}
 	return ok
