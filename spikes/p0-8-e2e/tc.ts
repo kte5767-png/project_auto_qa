@@ -24,8 +24,12 @@ import { launchBrowser } from '@auto-qa/browser';
 import { TextInputError, textFieldScript } from '@auto-qa/core';
 import type { Driver, RemoteKey, TextFieldState } from '@auto-qa/core';
 import {
+	DEFAULT_CORNER_OPTIONS,
 	addedItems,
+	compareCorner,
 	compareMotion,
+	cornerOf,
+	readCorners,
 	fieldOverflows,
 	fieldShowsEnd,
 	nextResetStep,
@@ -35,7 +39,7 @@ import {
 	sampleMotion,
 	takeFingerprint
 } from '@auto-qa/focus';
-import type { DomSnapshot, MotionSample, Observation, ObservedTarget, ScreenFingerprint } from '@auto-qa/focus';
+import type { Corner, DomSnapshot, MotionSample, Observation, ObservedTarget, ScreenFingerprint } from '@auto-qa/focus';
 import {
 	VERDICT_LABEL,
 	aggregateStep,
@@ -119,7 +123,9 @@ import {
 } from './common';
 import type { TcKeyTexts, Trail } from './common';
 import { BrowserHost, WebOsHost } from './host';
-import { screenByTcWords, tcScreenTexts } from './tcWords';
+import { exceptionCallouts, matchTitle, sameData, stepTestData, titlePattern } from './stepData';
+import { screenByTcWords, tcEntryFocus, tcScreenTexts } from './tcWords';
+import type { TcEntryFocus } from './tcWords';
 import type { AppHost } from './host';
 import {
 	LINK_REPORT_FORMAT,
@@ -282,6 +288,8 @@ interface Ctx {
 	live: LiveReporter;
 	/** 화면별 TC 글 (tcWords.ts). 나타남 문장이 화면 이름 대신 그 화면에 있는 것을 부를 때 도착 화면을 찾는다 */
 	tcTexts?: ReadonlyMap<string, string>;
+	/** 화면별 기본 포커스 (TC가 말한 것, tcWords.ts). "Default 포커스 항목" 판정에 화면설계서보다 먼저 쓴다 */
+	tcEntryFocus?: ReadonlyMap<string, TcEntryFocus>;
 }
 
 interface ScreenSession {
@@ -292,6 +300,8 @@ interface ScreenSession {
 	opened: number;
 	/** 진입을 마쳤을 때의 키 수. 같으면 진입 직후(아직 아무 키도 안 누름) */
 	freshAt: number;
+	/** 진입에 쓴 테스트 데이터 (단계마다 다를 수 있음 — 다르면 다시 들어간다) */
+	data: Record<string, string>;
 }
 
 /** 열려 있는 앱: 드라이버 하나를 계속 쓰고, 처음 화면 지문을 기억한다 (D-039) */
@@ -983,6 +993,22 @@ function nameScope(registry: ElementRegistry, screen: string, before: Observatio
  * "X 미노출": X를 이 화면(과 보이는 앞 화면) 요소 이름에서 찾아, 그 요소가 보이지 않으면 Pass.
  * "~경우·~때" 조건이 붙으면 그 상태를 만든 뒤 봐야 하므로 확인 필요. 이름에 맞는 요소가 없으면 확인 필요 (추측하지 않음)
  */
+const CORNER_LABEL: Record<Corner, string> = {
+	'top-left': '좌상단',
+	'top-right': '우상단',
+	'bottom-left': '좌하단',
+	'bottom-right': '우하단'
+};
+
+/** 요소(첫 번째)가 보이긴 하는데 화면(뷰포트) 밖에 걸쳐 있는가 */
+function outsideView(obs: Observation, element: string): boolean {
+	const r = target(obs, element)?.rect;
+	if (r == null) return false;
+	const [x, y, w, h] = r;
+	const [vw, vh] = obs.viewport;
+	return x < 0 || y < 0 || x + w > vw || y + h > vh;
+}
+
 function checkAbsence(ctx: Ctx, screen: string, obs: Observation, clause: Clause, check: Check): CheckResult {
 	if (/경우|(?:일|할|인|될)\s*때/.test(clause.text)) {
 		return res(clause, check, 'needs-review', '조건에 따른 미노출 — 그 조건을 만든 뒤 봐야 함 (아직 없음)');
@@ -1096,9 +1122,17 @@ class Runner {
 	readonly dynamic = new Set<string>();
 	/** 상태가 남아 앱을 다시 연 횟수 */
 	cleanRelaunches = 0;
+	/** 지금 단계의 테스트 데이터 (stepData.ts: testData `이름@화면#콜아웃`이 이름을 덮음). 진입 경로의 `@data:이름`에 쓴다 */
+	data: Record<string, string>;
 
 	constructor(readonly ctx: Ctx) {
 		this.reset = resetConfig(ctx.profile);
+		this.data = stepTestData(ctx.profile.testData, '', null);
+	}
+
+	/** 이 단계의 테스트 데이터로 바꾼다 (진입·다시 열기에 쓰임) */
+	useData(screen: string, callout: string | null): void {
+		this.data = stepTestData(this.ctx.profile.testData, screen, callout);
 	}
 
 	async close(): Promise<void> {
@@ -1278,12 +1312,8 @@ class Runner {
 		const changesBefore = stateChangeCount(this.app.driver);
 		const enter = async (): Promise<string | null> => {
 			ctx.live.phase(`${screen} 화면으로 들어가는 중`);
-			const e = await runEntry(
-				session,
-				entryPath(ctx.profile, ctx.registry, screen),
-				trail,
-				ctx.profile.testData,
-				(name) => this.reachElement(session, name, trail)
+			const e = await runEntry(session, entryPath(ctx.profile, ctx.registry, screen), trail, this.data, (name) =>
+				this.reachElement(session, name, trail)
 			);
 			if (e !== null) return e;
 			const shown = await session.until((o) => this.shown(o, screen), ctx.timing.readyTimeoutMs);
@@ -1317,7 +1347,8 @@ class Runner {
 			session,
 			entryObs: await session.observe(),
 			opened: this.opens,
-			freshAt: session.presses
+			freshAt: session.presses,
+			data: this.data
 		};
 		return null;
 	}
@@ -1388,12 +1419,21 @@ class Runner {
 	 */
 	async ensure(screen: string, trail: Trail[]): Promise<string | null> {
 		const cur = this.current;
-		if (cur?.screen === screen) return null;
-		if (cur !== null && this.sameDetect(cur.screen, screen)) {
+		// 다른 테스트 데이터(검색어 등)로 들어가야 하면 같은 화면이어도 다시 들어간다
+		const same = cur !== null && sameData(cur.data, this.data);
+		if (same && cur.screen === screen) return null;
+		if (same && this.sameDetect(cur.screen, screen)) {
 			const session = this.newSession(screen);
 			const obs = await session.observe();
 			if (this.shown(obs, screen)) {
-				this.current = { screen, session, entryObs: cur.entryObs, opened: cur.opened, freshAt: -1 };
+				this.current = {
+					screen,
+					session,
+					entryObs: cur.entryObs,
+					opened: cur.opened,
+					freshAt: -1,
+					data: cur.data
+				};
 				record(
 					trail,
 					{ key: null, focus: `${cur.screen}와 같은 화면이 떠 있어 이어서 씀`, stable: true },
@@ -1492,6 +1532,13 @@ class Runner {
 			const here = focusText(obs);
 			if (seen.has(here)) break;
 			seen.add(here);
+			// 아직 그려지지 않은 목표(목록 끝까지 내려야 나타나는 "맨 위로" 버튼 등): 추정 길보다 먼저 화면설계서 위치 쪽으로
+			// 눌러 나타나게 한다 (방향을 정할 수 없으면 아래 길 찾기로)
+			if ((target(obs, name)?.visible ?? 0) === 0) {
+				const revealed = await this.revealStep(name, obs, trail, s);
+				if (revealed === true) continue;
+				if (revealed === false) break;
+			}
 			const inList = target(obs, name);
 			if (inList?.hasFocus === true && inList.focusItem > 0) {
 				for (let i = inList.focusItem; i > 0; i--) await this.step(prevKey, trail, '      길 ', s);
@@ -1539,7 +1586,7 @@ class Runner {
 	): Promise<boolean> {
 		const t = target(obs, name);
 		if (obs.focus === null) return false;
-		if (t?.rect == null) return this.revealStep(name, obs, trail, s);
+		if (t?.rect == null) return (await this.revealStep(name, obs, trail, s)) === true;
 		const [fx, fy, fw, fh] = obs.focus.rect;
 		const [tx, ty, tw, th] = t.rect;
 		const dx = tx + tw / 2 - (fx + fw / 2);
@@ -1557,14 +1604,16 @@ class Runner {
 
 	/**
 	 * 목표가 화면에 안 보일 때(스크롤해야 나타남): 화면설계서 콜아웃 위치로 지금 포커스 콜아웃에서 목표 쪽 방향을 정하고,
-	 * 목표가 보이거나 포커스가 더 안 움직일 때까지 그 방향 키를 누른다 (최대 timing.maxRevealKeys). 보이게 됐으면 true
+	 * 목표에 포커스가 가거나 포커스가 더 안 움직일 때까지 그 방향 키를 누른다 (최대 timing.maxRevealKeys).
+	 * 보이게 됐으면 true, 안 보이면 false, 방향을 정할 수 없으면(위치를 모름) null.
+	 * 나타난 순간이 아니라 포커스까지 간다 — 나타난 곳이 아직 화면 아래일 수 있다 (목록 끝의 버튼)
 	 */
 	private async revealStep(
 		name: string,
 		obs: Observation,
 		trail: Trail[],
 		s: Session = this.session
-	): Promise<boolean> {
+	): Promise<boolean | null> {
 		const { ctx } = this;
 		const def = ctx.registry.elements[name];
 		const [screen = '', no = ''] = (def?.callout ?? '').split('#');
@@ -1574,19 +1623,25 @@ class Runner {
 			(n) => target(obs, ctx.registry.callout(screen, n) ?? '')?.hasFocus === true
 		);
 		const from = nav?.callouts.find((c) => c.no === fromNo)?.rect ?? null;
-		if (want === null || from === null) return false;
+		if (want === null || from === null) return null;
 		const dx = want.x + want.width / 2 - (from.x + from.width / 2);
 		const dy = want.y + want.height / 2 - (from.y + from.height / 2);
 		const key: RemoteKey = Math.abs(dy) >= Math.abs(dx) ? (dy > 0 ? 'DOWN' : 'UP') : dx > 0 ? 'RIGHT' : 'LEFT';
-		let last = focusText(obs);
+		// 포커스가 움직였는지는 실제 요소·위치로 본다 (같은 이름의 목록 항목끼리도 구별)
+		const where = (o: Observation): string =>
+			o.focus === null ? 'none' : JSON.stringify([focusText(o), o.focus.spotlightId, o.focus.rect]);
+		let last = where(obs);
+		let after = obs;
+		let stalled = 0;
 		for (let i = 0; i < ctx.timing.maxRevealKeys; i++) {
-			const after = await this.step(key, trail, '      찾기 ', s);
-			if ((target(after, name)?.visible ?? 0) > 0) return true;
-			const now = focusText(after);
-			if (now === last) return false;
+			after = await this.step(key, trail, '      찾기 ', s);
+			if (target(after, name)?.hasFocus === true) return true;
+			const now = where(after);
+			stalled = now === last ? stalled + 1 : 0;
+			if (stalled >= ctx.timing.revealStallKeys) break;
 			last = now;
 		}
-		return false;
+		return (target(after, name)?.visible ?? 0) > 0;
 	}
 }
 
@@ -1664,6 +1719,11 @@ function defaultFocusOf(
 		byNo.set(no, name);
 		if ((def.items ?? '') !== '') lists.add(no);
 	}
+	// 판정 기준은 TC (D-046): 이 화면의 기본 포커스를 TC가 말했으면 그것 (화면설계서 Default Focus보다 먼저)
+	const tcFocus = ctx.tcEntryFocus?.get(screen);
+	const tcElement = tcFocus === undefined ? undefined : byNo.get(tcFocus.no);
+	if (tcFocus !== undefined && tcElement !== undefined)
+		return { element: tcElement, firstItem: tcFocus.firstItem && lists.has(tcFocus.no), basis: tcFocus.basis };
 	const dft = defaultFocusTarget(nav, clauseText, nav.defaultFocus ?? null, lists, ctx.options);
 	const element = dft === null ? undefined : byNo.get(dft.no);
 	return dft === null || element === undefined ? null : { element, firstItem: dft.firstItem, basis: dft.basis };
@@ -1729,6 +1789,7 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 	const element = ctx.registry.callout(screen, no);
 	if (element === undefined) return notRun(`앱 프로필에 ${screen} ${calloutMark(no)} 대응 요소가 없음`);
 
+	runner.useData(screen, no);
 	const entryError = await runner.ensure(screen, trail);
 	if (entryError !== null) return notRun(`진입 실패: ${entryError}`);
 	if (!runner.shown(await runner.session.observe(), screen)) {
@@ -1740,6 +1801,12 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 	let obs = await runner.session.observe();
 	// 처음에 안 보이는 콜아웃(스크롤해야 나타나는 "맨 위로" 버튼 등)은 찾아가서 본다. 못 가면 안 보이는 그대로 판정
 	if ((target(obs, element)?.visible ?? 0) === 0) {
+		const miss = await runner.reach(screen, no, trail);
+		if (miss === null) obs = await runner.session.observe();
+	}
+	// 글자로 고른 목록 항목(예외 항목)이 화면 밖(스크롤 아래)에 있으면 키로 찾아가 화면에 보이게 한 뒤 본다 (캡처에도 보이게)
+	const def = ctx.registry.elements[element];
+	if (def?.textIncludes !== undefined && outsideView(obs, element)) {
 		const miss = await runner.reach(screen, no, trail);
 		if (miss === null) obs = await runner.session.observe();
 	}
@@ -1759,6 +1826,8 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 	const inputChecks: { clause: Clause; check: Check }[] = [];
 	const toggleChecks: { clause: Clause; check: Check }[] = [];
 	const consequenceChecks: ConsequenceItem[] = [];
+	// 글자로 고른 목록 항목의 "좌상단 … 미노출": 같은 목록 다른 항목의 그 모서리와 비교 (focus corner.ts)
+	const cornerChecks: { clause: Clause; check: Check; corner: Corner }[] = [];
 	// 켜고 끄는 단계에서 "선택 시" 묶음의 다른 조건은 바뀐 상태에 따른 결과다 ("Off한 경우 … 제공하지 않음").
 	// 상태를 바꾼 뒤 다른 화면에서 봐야 하므로 OK 한 번의 결과로 보지 않는다 (OK는 토글 판정만 누르고 되돌린다)
 	const hasToggle = clauses.some((c) => c.checks.some((k) => k.kind === 'toggle'));
@@ -1815,8 +1884,22 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 					const wantsTitle = /타이틀|title/i.test(clause.text) && titleObs !== undefined;
 					const obj = wantsTitle ? titleObs : t;
 					const label = wantsTitle ? `${element} 타이틀` : element;
+					// "Title: {City} Flight Deals": 바뀌는 자리를 뺀 문형이 화면 글자와 맞는지 (있는지만 보다 엄격)
+					const pattern = titlePattern(clause.text);
 					if (obj === undefined || obj.visible === 0) {
 						results.push(res(clause, check, 'fail', `${label}이(가) 보이지 않음`));
+					} else if (pattern !== null) {
+						const hit = matchTitle(pattern, [...obj.texts, ...obj.itemTexts]);
+						results.push(
+							res(
+								clause,
+								check,
+								hit === null ? 'fail' : 'pass',
+								hit === null
+									? `${label} 글자가 문형 "${pattern.text}"와 맞지 않음 (현재: "${obj.texts[0] ?? ''}")`
+									: `${label} 글자 "${hit}" — 문형 "${pattern.text}"와 맞음`
+							)
+						);
 					} else if (/아이콘|이미지|썸네일|icon/i.test(clause.text) && !wantsTitle) {
 						results.push(res(clause, check, 'pass', `${label} 보임 (아이콘은 글자 없이 있는지만)`));
 					} else {
@@ -1899,9 +1982,12 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 				case 'toggle':
 					toggleChecks.push({ clause, check });
 					break;
-				case 'absence':
-					results.push(checkAbsence(ctx, screen, obs, clause, check));
+				case 'absence': {
+					const corner = def?.textIncludes === undefined ? null : cornerOf(clause.text);
+					if (corner !== null) cornerChecks.push({ clause, check, corner });
+					else results.push(checkAbsence(ctx, screen, obs, clause, check));
 					break;
+				}
 				case 'layout': {
 					if (!shown) results.push(res(clause, check, 'fail', `${element}이(가) 보이지 않음`));
 					else {
@@ -1936,6 +2022,25 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 		await writeFile(join(outDir, file), await runner.session.driver.screenshot());
 		shots[name] = file;
 	};
+
+	for (const { clause, check, corner } of cornerChecks) {
+		const view = await readCorners(runner.session.driver, {
+			items: def?.selector ?? '',
+			textIncludes: def?.textIncludes ?? '',
+			corner,
+			fraction: DEFAULT_CORNER_OPTIONS.fraction,
+			maxSiblings: DEFAULT_CORNER_OPTIONS.maxSiblings
+		});
+		const cmp = compareCorner(view);
+		results.push(
+			res(
+				clause,
+				check,
+				cmp.result === 'absent' ? 'pass' : cmp.result === 'present' ? 'fail' : 'needs-review',
+				`${element} ${CORNER_LABEL[corner]}: ${cmp.reason}`
+			)
+		);
+	}
 
 	for (const { clause, check } of motionChecks)
 		results.push(await checkMotion(runner, screen, no, element, t, clause, check, trail));
@@ -2682,7 +2787,10 @@ async function revealCallout(
 		const after = await takeDomSnapshot(driver, {});
 		const found = revealedLink(call, before, after);
 		if (found !== null) return found;
-		const now = focusText(obs);
+		// 포커스가 더 안 움직이면 멈춘다. 이름(focusText)이 아니라 실제 요소·위치로 본다 — 아직 잇지 않은 목록에서는
+		// 항목마다 이름이 같아(예: "검색 결과 목록") 움직였는데도 멈춘 것으로 보였다
+		const f = obs.focus;
+		const now = f === null ? 'none' : JSON.stringify([f.spotlightId, f.tag, f.rect]);
 		if (now === last) return null;
 		last = now;
 	}
@@ -2895,7 +3003,21 @@ async function autoMain(
 			for (const [k, c] of link.callouts.entries()) {
 				const call = nav.callouts.find((x) => x.no === c.no);
 				if (call === undefined || !needsReveal(c, call)) continue;
-				const found = await revealCallout(runner, driver, call, snap, ctx.timing.maxRevealKeys);
+				// 그 콜아웃만의 테스트 데이터(testData `query@화면#번호`, 예: 목록 끝까지 갈 수 있는 짧은 결과의 검색어)가 있으면
+				// 그 데이터로 다시 들어가 찾는다. 비교 기준(처음 화면)도 그 데이터로 다시 찍는다
+				runner.useData(screen, c.no);
+				let base = snap;
+				if (!sameData(runner.data, stepTestData(auto.testData, screen, null))) {
+					const re = await runner.open(screen, [], true);
+					if (re !== null) {
+						runner.useData(screen, null);
+						continue;
+					}
+					base = await takeDomSnapshot(driver, focusables === undefined ? {} : { focusables });
+					console.log(`    ${calloutMark(c.no)} 이 콜아웃의 테스트 데이터로 다시 들어가 찾음`);
+				}
+				const found = await revealCallout(runner, driver, call, base, ctx.timing.maxRevealKeys);
+				runner.useData(screen, null);
 				const mark = `${screen} ${calloutMark(c.no)}`;
 				if (found !== null) {
 					link.callouts[k] = found;
@@ -3024,7 +3146,7 @@ async function main(): Promise<void> {
 	const errors = validateProfile(raw);
 	if (errors.length > 0) throw new Error(`앱 프로필 형식 오류 (${PROFILE_FORMAT}):\n- ${errors.join('\n- ')}`);
 	const profile = raw as AppProfile;
-	const registry = buildRegistry(profile);
+	let registry = buildRegistry(profile);
 	const options: KeyMapOptions = { ...DEFAULT_KEYMAP_OPTIONS, aliases: profile.aliases ?? {} };
 	const specFiles = await jsonFiles(values.spec, cwd);
 	const specNavs = specFiles.length === 0 ? null : await loadNavScreens(specFiles);
@@ -3072,6 +3194,16 @@ async function main(): Promise<void> {
 	}
 	const grid = await readWorkbook(tcPath);
 	const cases = normalize(grid, suggestProfile(grid)).cases;
+	// 목록의 예외 항목 콜아웃 ("(3-1) … 카드 예외" + "Title: {City} Flight Deals"): 목록 3의 그 제목 항목 (stepData.ts)
+	for (const [screen, extra] of exceptionCallouts(profile, cases)) {
+		const def = profile.screens[screen];
+		if (def === undefined) continue;
+		def.callouts = { ...def.callouts, ...extra };
+		console.log(
+			`목록 예외 항목 콜아웃 ${screen} ${Object.keys(extra).join(', ')}: TC 제목 문형으로 목록 항목을 고름`
+		);
+	}
+	registry = buildRegistry(profile);
 	// 콜아웃 이름: 화면설계서 이름 + TC 단계 이름("(6) Back to Top") + 프로필 이름. TC 문장 속 이름을 콜아웃에 대응시킨다
 	const navs = new Map<string, NavScreen>();
 	for (const [screen, names] of calloutNameTable(profile, cases))
@@ -3157,7 +3289,12 @@ async function main(): Promise<void> {
 			navs,
 			options,
 			live,
-			tcTexts: tcScreenTexts(cases)
+			tcTexts: tcScreenTexts(cases),
+			tcEntryFocus: tcEntryFocus(cases, (e) =>
+				splitClauses(e)
+					.filter((cl) => cl.checks.some((k) => k.kind === 'focus'))
+					.map((cl) => ({ text: cl.text, section: cl.section ?? null }))
+			)
 		};
 		const runner = new Runner(ctx);
 		try {

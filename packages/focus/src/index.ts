@@ -34,6 +34,8 @@ export {
 } from './fingerprint';
 export type { MotionSample } from './motion';
 export { compareMotion, motionScript, sampleMotion } from './motion';
+export type { Corner, CornerArg, CornerCompare, CornerOptions, CornerView } from './corner';
+export { DEFAULT_CORNER_OPTIONS, compareCorner, cornerOf, cornerScript, readCorners } from './corner';
 export type { FieldView } from './field';
 export { fieldOverflows, fieldScript, fieldShowsEnd, readField } from './field';
 export type { DomNode, DomSnapshot, SnapshotOptions, SnapshotProbe } from './snapshot';

@@ -1,6 +1,6 @@
 import type { Observation, ObservedTarget } from '@auto-qa/focus';
 import { describe, expect, it } from 'vitest';
-import { absenceSubject, itemByText } from './common';
+import { absenceSubject, focusedCallout, itemByText } from './common';
 
 /** 합성 관찰 (회사 자료 아님): 카테고리 목록과 결과 목록 */
 function list(name: string, items: string[], focusItem = -1): ObservedTarget {
@@ -72,5 +72,40 @@ describe('absenceSubject', () => {
 		expect(absenceSubject('‘All’ 버튼 미제공')).toBe('‘All’ 버튼');
 		expect(absenceSubject('최근 검색어 영역 제공하지 않음')).toBe('최근 검색어 영역');
 		expect(absenceSubject('미노출')).toBe('');
+	});
+});
+
+describe('focusedCallout', () => {
+	const at = (name: string, rect: [number, number, number, number], focus: boolean): ObservedTarget => ({
+		...list(name, ['x'], focus ? 0 : -1),
+		rect
+	});
+	const o = (targets: ObservedTarget[]): Observation => ({
+		focus: null,
+		targets,
+		viewport: [1920, 1080],
+		errors: []
+	});
+	const entries: [string, { selector: string; callout: string }][] = [
+		['목록', { selector: '.list', callout: '2.1#3' }],
+		['버튼', { selector: '.top', callout: '2.1#4' }],
+		['머리', { selector: '.head', callout: '2.1#1' }]
+	];
+
+	it('포커스를 감싼 콜아웃이 여럿이면 가장 안쪽 (목록 영역 안의 버튼)', () => {
+		const obs2 = o([
+			at('목록', [0, 0, 1000, 800], true),
+			at('버튼', [400, 700, 200, 60], true),
+			at('머리', [0, 0, 10, 10], false)
+		]);
+		expect(focusedCallout(entries, obs2, null)?.[0]).toBe('버튼');
+	});
+	it('확인하는 단계의 콜아웃이 그중에 있으면 그것', () => {
+		const obs2 = o([at('목록', [0, 0, 1000, 800], true), at('버튼', [400, 700, 200, 60], true)]);
+		expect(focusedCallout(entries, obs2, '2.1#3')?.[0]).toBe('목록');
+	});
+	it('하나면 그것, 없으면 없음', () => {
+		expect(focusedCallout(entries, o([at('머리', [0, 0, 10, 10], true)]), null)?.[0]).toBe('머리');
+		expect(focusedCallout(entries, o([at('머리', [0, 0, 10, 10], false)]), null)).toBeUndefined();
 	});
 });
