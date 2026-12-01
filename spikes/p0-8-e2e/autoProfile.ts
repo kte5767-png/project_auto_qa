@@ -6,8 +6,15 @@
  */
 import { isAncestorNode } from '@auto-qa/focus';
 import type { DomSnapshot } from '@auto-qa/focus';
-import { chooseDetect } from '@auto-qa/planner';
-import type { AppScreenLink, DetectChoice, GraphScreen, ScreenEdge, ScreenGraph } from '@auto-qa/planner';
+import { DEFAULT_APP_LINK_OPTIONS, chooseDetect, chooseSelector, matchSelector } from '@auto-qa/planner';
+import type {
+	AppCalloutLink,
+	AppScreenLink,
+	DetectChoice,
+	GraphScreen,
+	ScreenEdge,
+	ScreenGraph
+} from '@auto-qa/planner';
 import { draftCallouts } from './linkReport';
 import type { AppProfile, ScreenDef } from './profile';
 import type { EntryStep } from './scenario';
@@ -17,6 +24,10 @@ export interface AutoOptions {
 	noResultWords: string;
 	/** "글자 수 초과 시"처럼 입력 글자 수 상한을 넘기는 조건 (정규식 원문) */
 	overLimitWords: string;
+	/** "검색 완료"처럼 글자를 넣고 확인까지 보낸 상태 조건 (정규식 원문) */
+	submittedWords: string;
+	/** "검색어 입력"처럼 글자를 넣기만 한(확인 전) 상태 조건 (정규식 원문) */
+	typingWords: string;
 	/** 입력란 설명에서 글자 수 상한을 읽는 문형 (정규식 원문, 첫 캡처 = 숫자). "최대 입력 가능 글자 수: 255자" */
 	charLimitPattern: string;
 	/** 글자 입력 후 확인으로 가는 이동에 넣을 testData 이름 */
@@ -28,6 +39,8 @@ export interface AutoOptions {
 export const DEFAULT_AUTO_OPTIONS: AutoOptions = {
 	noResultWords: '없을|없는|없음|않을|않는',
 	overLimitWords: '초과|넘을|넘는|넘어|넘칠',
+	submittedWords: '완료|확인\\s*후|검색\\s*후',
+	typingWords: '입력\\s*(?:중|시)?\\s*$|입력\\s*중',
 	charLimitPattern: '최대[^\\d\\n]{0,20}?(\\d+)\\s*(?:자|글자|characters?|chars?)',
 	queryKey: 'query',
 	panelAreaRatio: 0.3
@@ -84,21 +97,33 @@ export function seedQuery(profile: AppProfile, options: AutoOptions = DEFAULT_AU
  */
 export function edgeEntry(
 	edge: ScreenEdge,
-	at: { inputCallout: string | null; hasQuery: boolean; charLimit?: number | null },
+	at: { inputCallout: string | null; hasQuery: boolean; charLimit?: number | null; inputScreen?: string },
 	options: AutoOptions = DEFAULT_AUTO_OPTIONS
 ): EntryStep[] | string {
-	const noResult = edge.condition !== null && new RegExp(options.noResultWords).test(edge.condition);
-	const overLimit = !noResult && edge.condition !== null && new RegExp(options.overLimitWords).test(edge.condition);
-	const typing = edge.typed || edge.action === 'submit';
+	const cond = edge.condition ?? '';
+	const noResult = edge.condition !== null && new RegExp(options.noResultWords).test(cond);
+	const overLimit = !noResult && edge.condition !== null && new RegExp(options.overLimitWords).test(cond);
+	const submitted = edge.derived && !noResult && !overLimit && new RegExp(options.submittedWords).test(cond);
+	const typedOnly =
+		edge.derived && !noResult && !overLimit && !submitted && new RegExp(options.typingWords).test(cond);
+	// 입력란이 있는 화면 (가족 조건을 바탕 화면에서 만들 때는 그 화면)
+	const inputScreen = at.inputScreen ?? edge.from;
+	// 결과 없음·글자 수 초과 가족 조건은 글자를 넣어야만 만들 수 있다
+	const typing =
+		edge.typed || edge.action === 'submit' || submitted || typedOnly || (edge.derived && (noResult || overLimit));
 	// 가족 조건으로 낸 이동(제목의 상태)은 그 조건을 만들 수 있을 때만 (모르는 조건에 평소 검색어를 넣으면 다른 화면으로 간다)
-	if (edge.derived && !noResult && !overLimit) return `가족 조건 "${edge.condition ?? ''}"을 만드는 방법을 모름`;
+	if (edge.derived && !noResult && !overLimit && !submitted && !typedOnly)
+		return `가족 조건 "${cond}"을 만드는 방법을 모름`;
+	// 확인 전 입력 상태("검색어 입력")는 만들 수는 있지만, 브라우저에서는 포커스가 입력란을 떠나면(목록으로 ▼) 넣은 글자와
+	// 실시간 목록이 사라져 그 화면의 조건을 볼 수 없다 (틀린 Fail이 됨). TV(VKB)에서 확인할 것으로 둔다
+	if (typedOnly) return `확인 전 입력 상태 "${cond}"는 브라우저에서 유지되지 않아 만들지 않음 (TV에서 확인)`;
 	const limit = at.charLimit ?? null;
 	if (overLimit && limit === null) {
 		return '글자 수 초과 화면으로 가려면 글자 수 상한이 필요한데 화면설계서 입력란 설명에서 찾지 못함';
 	}
 	if (typing && at.inputCallout !== null && (noResult || overLimit || at.hasQuery)) {
 		const value = noResult ? '@no-result' : overLimit ? `@over-limit:${limit ?? 0}` : `@data:${options.queryKey}`;
-		return [{ focus: `${edge.from}#${at.inputCallout}` }, { type: value, submit: true }];
+		return [{ focus: `${inputScreen}#${at.inputCallout}` }, { type: value, submit: true }];
 	}
 	if (noResult) return '결과 없음 화면으로 가려면 글자를 넣을 입력란이 필요한데 앞 화면에서 찾지 못함';
 	if (overLimit) return '글자 수 초과 화면으로 가려면 글자를 넣을 입력란이 필요한데 앞 화면에서 찾지 못함';
@@ -106,6 +131,15 @@ export function edgeEntry(
 	return at.hasQuery
 		? '글자 입력 후 확인으로 가는 이동인데 앞 화면에서 입력란을 찾지 못함'
 		: `글자 입력 후 확인으로 가는 이동인데 넣을 검색어(testData.${options.queryKey})가 없음`;
+}
+
+/**
+ * 가족 조건 이동의 바탕 화면: 같은 앞 화면·콜아웃에서 가족 조건 없이 가는 화면 ("출발지 설정 버튼 → Select Departure"의
+ * "검색어 입력·검색 완료·검색 결과 없음"은 Select Departure에서 글자를 넣어 만든다). 없으면 null
+ */
+export function familyBase(edge: ScreenEdge, edges: readonly ScreenEdge[]): string | null {
+	if (!edge.derived) return null;
+	return edges.find((e) => !e.derived && e.from === edge.from && e.callout === edge.callout)?.to ?? null;
 }
 
 /** 입력란 콜아웃의 글자 수 상한: 화면설계서 그 콜아웃 설명에서 "최대 … N자" 문형의 숫자. 없으면 null */
@@ -320,4 +354,55 @@ export function autoScreen(
 		entry: item.entry,
 		callouts: link === undefined ? {} : (draftCallouts([link])[item.screen] ?? {})
 	};
+}
+
+/**
+ * 가족 조건 화면(바탕 화면에서 글자를 넣어 만든 화면)의 애매한 연결: 1위와 거의 같은 점수 후보 중 바탕 화면에 없던
+ * 요소(또는 그 안 항목이 새로 생긴 목록) 가운데 점수가 가장 높은 것으로. 글자를 넣어 나타난 것("검색어 리스트")이 그 화면의 콜아웃이다
+ * (같은 목록을 감싼 요소와 항목 묶음이 함께 후보일 수 있음). 애매하지 않거나, 1위가 이미 새 요소거나, 새 후보가 없으면 null (그대로 둠)
+ */
+export function preferNew(
+	link: AppCalloutLink,
+	snap: DomSnapshot,
+	base: DomSnapshot,
+	margin = DEFAULT_APP_LINK_OPTIONS.ambiguityMargin
+): AppCalloutLink | null {
+	if (!link.ambiguous || link.best === null) return null;
+	const isNew = (c: NonNullable<AppCalloutLink['best']>): boolean => {
+		const sel = chooseSelector(snap, [c]);
+		if (sel === null) return false;
+		if ((matchSelector(base, sel.selector) ?? [null]).length === 0) return true;
+		return sel.items !== undefined && (matchSelector(base, `${sel.selector} ${sel.items}`) ?? [null]).length === 0;
+	};
+	if (isNew(link.best)) return null;
+	const near = link.alternatives.filter((a) => link.best !== null && link.best.score - a.score < margin);
+	const [only] = near.filter(isNew);
+	if (only === undefined) return null;
+	const selector = chooseSelector(snap, [only]);
+	return {
+		...link,
+		best: only,
+		sameBox: [only],
+		selector,
+		alternatives: [link.best, ...link.alternatives.filter((a) => a !== only)],
+		reason: `${link.reason}, 바탕 화면에 없던(글자를 넣어 나타난) 후보로`
+	};
+}
+
+/**
+ * "이전 페이지": 이 화면의 앞 화면(from)을 따라 올라가며, 이 화면과 표시(detect)가 같은 화면(같은 패널 — 글자를 넣어 만든
+ * 가족 화면의 바탕 화면 등)은 건너뛴 첫 화면. 앞 화면이 없으면 null
+ */
+export function previousPage(profile: AppProfile, screen: string): string | null {
+	const detect = profile.screens[screen]?.detect;
+	const seen = new Set<string>([screen]);
+	let cur = profile.screens[screen]?.from ?? null;
+	while (cur !== null && !seen.has(cur)) {
+		seen.add(cur);
+		const def = profile.screens[cur];
+		if (def === undefined) return null;
+		if (detect === undefined || detect === PENDING_DETECT || def.detect !== detect) return cur;
+		cur = def.from ?? null;
+	}
+	return null;
 }

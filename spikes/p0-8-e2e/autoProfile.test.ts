@@ -1,12 +1,22 @@
 import type { Rect } from '@auto-qa/core';
 import type { DomNode, DomSnapshot } from '@auto-qa/focus';
 import { buildScreenGraph } from '@auto-qa/planner';
-import type { AppScreenLink, GraphCallout, GraphScreen, ScreenEdge } from '@auto-qa/planner';
+import type {
+	AppCalloutLink,
+	AppLinkCandidate,
+	AppScreenLink,
+	GraphCallout,
+	GraphScreen,
+	ScreenEdge
+} from '@auto-qa/planner';
 import { describe, expect, it } from 'vitest';
 import {
 	charLimitOf,
 	chooseDetects,
 	edgeEntry,
+	familyBase,
+	preferNew,
+	previousPage,
 	inputCallout,
 	inChapter,
 	limitPlan,
@@ -270,5 +280,114 @@ describe('limitPlan', () => {
 		expect(limitPlan(plan, (id) => inChapter(id, '4')).map((p) => p.screen)).toEqual(['1.1', '4.2', '4.5']);
 		expect(inChapter('4', '4')).toBe(true);
 		expect(inChapter('40.1', '4')).toBe(false);
+	});
+});
+
+describe('가족 조건을 바탕 화면 입력란에서 (familyBase)', () => {
+	const base: ScreenEdge = {
+		from: '5.3',
+		callout: '2',
+		text: '설정 버튼 선택 시 도시 찾기 페이지로 이동',
+		action: 'select',
+		typed: false,
+		derived: false,
+		to: '5.3.1',
+		condition: null,
+		how: 'name',
+		name: '도시 찾기'
+	};
+	const fam = (to: string, condition: string): ScreenEdge => ({ ...base, to, derived: true, condition });
+	const edges = [base, fam('5.3.2', '검색어 입력'), fam('5.3.3', '검색 완료'), fam('5.3.4', '검색 결과 없음')];
+
+	it('같은 앞 화면·콜아웃의 가족 조건 없는 이동이 바탕 화면', () => {
+		expect(familyBase(edges[1] as ScreenEdge, edges)).toBe('5.3.1');
+		expect(familyBase(base, edges)).toBeNull();
+	});
+	it('완료는 확인까지, 결과 없음은 @no-result — 바탕 화면 입력란에서. 확인 전 입력 상태는 브라우저에서 유지되지 않아 만들지 않음', () => {
+		const at = { inputCallout: '2', hasQuery: true, inputScreen: '5.3.1' };
+		expect(edgeEntry(edges[1] as ScreenEdge, at)).toContain('TV에서 확인');
+		expect(edgeEntry(edges[2] as ScreenEdge, at)).toEqual([
+			{ focus: '5.3.1#2' },
+			{ type: '@data:query', submit: true }
+		]);
+		expect(edgeEntry(edges[3] as ScreenEdge, at)).toEqual([
+			{ focus: '5.3.1#2' },
+			{ type: '@no-result', submit: true }
+		]);
+	});
+	it('모르는 가족 조건은 여전히 만들지 않음', () => {
+		expect(edgeEntry(fam('5.3.5', '이용 제한 시'), { inputCallout: '2', hasQuery: true })).toContain('모름');
+	});
+});
+
+describe('previousPage', () => {
+	const p = {
+		screens: {
+			'5.3': { detect: '#settings', entry: [], callouts: {} },
+			'5.3.1': { detect: '#back', from: '5.3', entry: [], callouts: {} },
+			'5.3.2': { detect: '#back', from: '5.3.1', entry: [], callouts: {} },
+			'5.4': { detect: ':not(*)', from: '5.3', entry: [], callouts: {} }
+		}
+	} as unknown as AppProfile;
+	it('같은 표시(같은 패널)의 앞 화면은 건너뛰고 그 앞 페이지', () => {
+		expect(previousPage(p, '5.3.2')).toBe('5.3');
+		expect(previousPage(p, '5.3.1')).toBe('5.3');
+		expect(previousPage(p, '5.4')).toBe('5.3');
+		expect(previousPage(p, '5.3')).toBeNull();
+	});
+});
+
+describe('preferNew', () => {
+	// 바탕 화면: 머리(뒤로·입력란), 빈 목록 그릇. 가족 화면: 같은 것 + 목록 그릇 안에 새 항목 둘
+	const head = { parent: -1, spotlightId: 'header', rect: r(0, 0, 1920, 120) };
+	const back = { parent: 0, spotlightId: 'back', classes: ['spottable'], focusable: true, rect: r(80, 60, 40, 40) };
+	const input = {
+		parent: 0,
+		spotlightId: 'input',
+		classes: ['spottable'],
+		focusable: true,
+		rect: r(600, 50, 700, 60)
+	};
+	const list = { parent: -1, spotlightId: 'matches', rect: r(600, 200, 700, 800) };
+	const base = snap([head, back, input, list]);
+	const fam = snap([
+		head,
+		back,
+		input,
+		list,
+		{ parent: 3, classes: ['match'], focusable: true, ownText: 'Lyon (LYS)', rect: r(620, 200, 300, 50) },
+		{ parent: 3, classes: ['match'], focusable: true, ownText: 'Lille (LIL)', rect: r(620, 270, 300, 50) }
+	]);
+	const cand = (node: number, nodes: number[], score: number): AppLinkCandidate =>
+		({
+			node,
+			nodes,
+			score,
+			text: 0,
+			overlap: 0,
+			near: 0,
+			focus: null,
+			texts: [],
+			rect: r(0, 0, 1, 1)
+		}) as AppLinkCandidate;
+	const link = (best: AppLinkCandidate, alternatives: AppLinkCandidate[], ambiguous = true): AppCalloutLink => ({
+		no: '1',
+		name: '결과 목록',
+		best,
+		sameBox: [best],
+		selector: null,
+		ambiguous,
+		alternatives,
+		reason: '점수'
+	});
+
+	it('애매한 1위가 바탕 화면에도 있던 요소면 거의 같은 점수의 새 목록(새 항목을 담은 그릇)으로', () => {
+		const out = preferNew(link(cand(0, [0], 0.455), [cand(3, [3], 0.454)]), fam, base);
+		expect(out?.selector?.selector).toBe('[data-spotlight-id="matches"]');
+		expect(out?.reason).toContain('바탕 화면에 없던');
+	});
+	it('애매하지 않거나, 새 후보가 점수 차이 밖이면 그대로 (null)', () => {
+		expect(preferNew(link(cand(0, [0], 0.455), [cand(3, [3], 0.454)], false), fam, base)).toBeNull();
+		expect(preferNew(link(cand(0, [0], 0.6), [cand(3, [3], 0.3)]), fam, base)).toBeNull();
 	});
 });

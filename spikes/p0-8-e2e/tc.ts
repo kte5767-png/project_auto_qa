@@ -158,6 +158,9 @@ import {
 	charLimitOf,
 	chooseDetects,
 	edgeEntry,
+	familyBase,
+	previousPage,
+	preferNew,
 	extendPlan,
 	inChapter,
 	inputCallout,
@@ -2261,9 +2264,10 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 					);
 					continue;
 				}
-				// "이전 페이지로 이동": 이 화면에 들어온 앞 화면 (프로필 from)
+				// "이전 페이지로 이동": 이 화면에 들어온 앞 화면 (프로필 from). 같은 패널(표시가 같은 화면, 예: 글자를 넣어 만든
+				// 가족 화면의 바탕 화면)은 같은 페이지이므로 건너뛰고 그 앞으로
 				const previous = /이전\s*(?:페이지|화면)|previous\s*(?:page|screen)/i.test(clause.text)
-					? (ctx.profile.screens[screen]?.from ?? null)
+					? previousPage(ctx.profile, screen)
 					: null;
 				const byName = namedScreen(ctx.profile, clause.text, screen) ?? previous;
 				// 이름으로 못 정하면: 문장이 부른 것("… 메뉴 제공")을 자기 TC 글에 쓰는 화면이 하나뿐일 때 그 화면
@@ -2940,31 +2944,45 @@ async function autoMain(
 			let source: string = item.source;
 			let note = item.note;
 			let entry = item.entry;
+			// 가족 조건 화면을 바탕 화면(입력란이 있는 화면)에서 만들면 그 화면이 앞 화면이 된다
+			let itemFrom = item.from;
 			if (item.source === 'auto' && item.edge !== null && item.from !== null) {
+				const inputOf = (id: string): string | null => {
+					const l = links.get(id);
+					const sn = snaps.get(id);
+					return l === undefined || sn === undefined ? null : inputCallout(l, sn);
+				};
 				const fromLink = links.get(item.from);
 				const fromSnap = snaps.get(item.from);
-				const input =
-					fromLink === undefined || fromSnap === undefined ? null : inputCallout(fromLink, fromSnap);
-				const fromGraph = graphScreens.find((g) => g.screenId === item.from);
+				let input = inputOf(item.from);
+				const base = input === null ? familyBase(item.edge, graph.edges) : null;
+				if (base !== null && inputOf(base) !== null) {
+					input = inputOf(base);
+					itemFrom = base;
+				}
+				const fromGraph = graphScreens.find((g) => g.screenId === itemFrom);
 				let made =
 					fromLink === undefined || fromSnap === undefined
 						? '앞 화면을 읽지 못함'
 						: edgeEntry(item.edge, {
 								inputCallout: input,
 								hasQuery: query !== null,
+								...(itemFrom === item.from || itemFrom === null ? {} : { inputScreen: itemFrom }),
 								charLimit:
 									charLimitOf(fromGraph, input) ??
 									tcLimits.get(screen) ??
-									tcLimits.get(item.from) ??
+									tcLimits.get(itemFrom ?? item.from) ??
 									null
 							});
+				if (itemFrom !== item.from && typeof made !== 'string')
+					note = `${note} → 가족 조건을 바탕 화면 ${itemFrom}의 입력란에서 만듦`;
 				// 같은 앞 화면에서 똑같은 진입을 이미 다른 화면이 쓰면 (조건이 다른 같은 가족 화면을 같은 글자로) 이 화면은 만들 수 없다
 				const twin =
 					typeof made === 'string'
 						? undefined
 						: done.find(
 								(d) =>
-									d.item.from === item.from &&
+									d.item.from === itemFrom &&
 									JSON.stringify(auto.screens[d.item.screen]?.entry ?? []) === JSON.stringify(made)
 							);
 				if (twin !== undefined) made = `진입이 ${twin.item.screen}과 같음 (이 화면의 조건을 만들 수 없음)`;
@@ -2989,7 +3007,7 @@ async function autoMain(
 					note = `${why} → 주어진 프로필 진입`;
 				} else entry = made;
 			}
-			const from = source === 'seed' && item.source === 'auto' ? given?.from : (item.from ?? undefined);
+			const from = source === 'seed' && item.source === 'auto' ? given?.from : (itemFrom ?? undefined);
 			const detect = item.from === null ? (given?.detect ?? PENDING_DETECT) : PENDING_DETECT;
 			const seeded = tabSeeds.get(screen);
 			use(screen, {
@@ -3019,6 +3037,26 @@ async function autoMain(
 				console.log(`    [주의] 앞 화면 ${from}과 보이는 요소가 같음`);
 			}
 			const link = linkScreenToApp(nav, snap);
+			// 가족 조건을 바탕 화면에서 만든 화면: 바탕 화면에 없는 이름의 애매한 콜아웃은 글자를 넣어 새로 나타난 후보로 (preferNew)
+			const baseSnap = itemFrom !== item.from && itemFrom !== null ? snaps.get(itemFrom) : undefined;
+			if (baseSnap !== undefined && itemFrom !== null) {
+				const baseNames = (specNavs.get(itemFrom)?.callouts ?? []).flatMap((c) => c.names);
+				for (const [k, c] of link.callouts.entries()) {
+					const call = nav.callouts.find((x) => x.no === c.no);
+					const onBase = (call?.names ?? []).some((n) =>
+						baseNames.some((b) => nameScore(n, b, options) >= options.minNameScore)
+					);
+					const better = call === undefined || onBase ? null : preferNew(c, snap, baseSnap);
+					if (better === null) continue;
+					link.callouts[k] = better;
+					revealed.push(
+						`- ${screen} ${calloutMark(c.no)}: ${better.selector?.selector ?? ''} (${better.reason})`
+					);
+					console.log(
+						`    ${calloutMark(c.no)} 바탕 화면에 없던 후보로 → ${better.selector?.selector ?? '-'}`
+					);
+				}
+			}
 			const again = await takeDomSnapshot(driver, { probes: autoProbes(link) });
 			const graded = gradeScreen(screen, link, snap, again, probes);
 			for (const r of graded) {
