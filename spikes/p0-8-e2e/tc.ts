@@ -344,10 +344,15 @@ async function checkInputs(
 	const { ctx } = runner;
 	const out: CheckResult[] = [];
 	const value = (c: Check): string => String(c.value);
-	/** 넣을 글자의 바탕: 처음 가 봤을 때 입력란에 있던 글자 (진입 경로가 넣은 검색어). 없으면 "a" */
+	/**
+	 * 넣을 글자의 바탕: 테스트 검색어(testData.query, 결과가 나오는 글자), 없으면 처음 가 봤을 때 입력란에 있던 글자
+	 * (진입 경로가 넣은 검색어), 그것도 없으면 "a". 글자 수 초과 화면처럼 입력란에 상한을 채운 글자가 들어 있으면
+	 * 그 글자를 늘려 쓰면 상한에 막혀 확인할 수 없으므로 테스트 검색어를 먼저 쓴다
+	 */
 	let origin: string | null = null;
+	const query = ctx.profile.testData?.[DEFAULT_AUTO_OPTIONS.queryKey];
 	const baseOf = (current: string): string => {
-		if (origin === null) origin = current.trim() === '' ? 'a' : current.trim();
+		if (origin === null) origin = query !== undefined && query.trim() !== '' ? query.trim() : current.trim() || 'a';
 		return origin;
 	};
 	const typing = items.filter((i) => !['trim', 'head'].includes(value(i.check)));
@@ -480,6 +485,16 @@ async function checkInputs(
 			);
 		} else if (!fieldOverflows(v)) {
 			out.push(res(clause, check, null, '확정 뒤 입력값이 칸을 넘치지 않아 확인할 수 없음'));
+		} else if (v.focused && v.scrollLeft > 1) {
+			// 확정 뒤에도 입력란이 편집 중이면 "검색 후" 모습이 아니다 (TV는 키보드 확인으로 편집을 끝낸다) — Fail로 단정하지 않음
+			out.push(
+				res(
+					clause,
+					check,
+					'needs-review',
+					`확정 뒤에도 입력란이 편집 중이라 검색 후 모습을 볼 수 없음 (scrollLeft ${v.scrollLeft}) — TV 키보드로 확인`
+				)
+			);
 		} else {
 			out.push(
 				res(
@@ -488,7 +503,7 @@ async function checkInputs(
 					v.scrollLeft <= 1 ? 'pass' : 'fail',
 					v.scrollLeft <= 1
 						? '확정 뒤 입력값이 처음부터 보임'
-						: `확정 뒤 입력값이 처음부터 보이지 않음 (scrollLeft ${v.scrollLeft})`
+						: `확정 뒤 입력값이 처음부터 보이지 않음 (scrollLeft ${v.scrollLeft}${v.focused ? ', 입력란이 아직 편집 중' : ''})`
 				)
 			);
 		}

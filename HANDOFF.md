@@ -1,0 +1,75 @@
+# 인수인계 (다음 작업자용)
+
+이 저장소는 여러 AI가 번갈아 작업합니다. 작업을 시작하기 전에 이 파일을 읽고, 끝낼 때 맨 아래 "작업 기록"에 한 줄을 남기고 이 파일을 고쳐 주세요.
+기준 시각: 2026-12-01 21:50 KST · 브랜치 `claude/project-thread-ja1888` · 작성: Claude (스레드 "기획대로 TC 자동 QA 계속 개발")
+
+## 1. 무엇을 만드는가 (고정 기획 D-044 — 사용자 승인 없이 바꾸지 않음)
+
+- 웹 기술 TV 앱(LG TravelPlus, React+Enact)을 **TC 엑셀 기준**으로 리모컨 키로 조작해 자동 검수하고, 결과를 **고객 TC 원본 양식 그대로**(P/F 드롭다운 값 + Issue Detail, 열 추가 금지, 쓰기 전 백업) 기록한다.
+- TC = 판정 기준. UX 시나리오(화면설계서) = 화면 구성·요소 대략 위치·진입 경로(길 찾기)용, 판정 기준 아님. GUI = TC 실행과 분리된 별도 디자인 비교(나중).
+- 애매하면 `Passed` + `[확인 필요]` + 이유. AI 혼자 Pass를 확정하지 않는다 (틀린 Pass 금지).
+- 정확도는 ① 화면 진입 ② 콜아웃↔앱 요소 연결 ③ 판정을 따로 잰다.
+
+**원칙**: 판정은 결정적 코드, AI는 보조. AI는 로컬 LLM(Ollama)만. 회사 자료(TC·화면설계서·Figma·앱 소스)를 외부 AI·외부 도구로 보내지 않는다. 화면설계서 해석·요소 연결은 사람이 손으로 적지 않고 제품(코드·로컬 LLM)이 한다. 예시 화면(검색)에 맞춘 규칙 금지, 앱마다 다른 것은 프로필로. 고정 sleep 금지(안정화 대기), 수치는 설정으로. 방향을 바꿔야 하면 코드보다 먼저 사용자에게 이유·대안을 묻는다. 자세한 규칙은 `CLAUDE.md`.
+
+**화면설계서 원문 취급 (D-050 초안, 사용자 선택)**: 화면설계서 원문은 PC 밖(채팅·커밋·PR)으로 내보내지 않는다. 콘솔·보고에는 `maskText`로 가린 문형과 번호만 쓴다. 회사 자료·프로필은 `*.local.json`, `out/`로만 두고 커밋하지 않는다.
+
+## 2. 지금 목표와 진척
+
+목표(사용자 지시): **Search 시트 23단계에서 원본 QA와 같은 판정 80% 이상(23개 전체 기준)** + 일부러 틀린 TC에서 Fail 검출, 그다음 다른 시트로 범용성 확인. 다음 주 실제 TV(webOS) 시연(`--device`)도 고려.
+
+| 실행                                                 | 원본 QA와 같은 판정    | 비고                                                          |
+| ---------------------------------------------------- | ---------------------- | ------------------------------------------------------------- |
+| 손 프로필 profile-d (11-27)                          | 16/23                  | 사람이 적은 연결 (정답용으로만 씀)                            |
+| 자동 프로필, 부분 화면설계서 `spec/` (11-27)         | 14/23                  | PR #34 시점                                                   |
+| 자동 프로필, 부분 화면설계서 (12-01, 62d1c23)        | **16/23**, 틀린 Pass 0 | 격자 규칙으로 Search!39·45 Pass                               |
+| 자동 프로필, 전체 UX 내보내기 `ux/` (12-01, ec9e359) | 14/23, 틀린 Pass 0     | Search!68 새로 Pass. Search!65·67·23이 새로 어긋남 (아래 4번) |
+
+남은 불일치(전체 UX 기준): 3(VKB 정책, TV) · 7(4.1.1 자동 완성, TV) · 23(4.4 화면 이름) · 24(사용자 판단: TC와 앱이 달라 Fail이 맞음 → 원본 QA와는 항상 불일치) · 34(사용자 판단: TV에서 정할 때까지 Fail) · 46(항공권 카드) · 47(맨 위로 버튼) · 65·67(입력란, 아래 참고).
+브라우저에서 80%(19/23)를 넘으려면 23·65·67을 되돌리고 47·46까지 맞춰야 한다.
+
+## 3. 이번에 한 것 (브랜치 `claude/project-thread-ja1888`, PR #34의 커밋 9개 + 아래)
+
+- `62d1c23` 가상 격자의 줄 → 격자 전체(`@auto-qa/planner` `gridOfRows`), 전체 UX 내보내기에서 같은 장 화면 우선·바탕 제목이 기본 화면(`buildScreenGraph`), 글자 수 초과 진입(`@over-limit:N`), 같은 진입 중복 방지
+- `a53cb52` 스크롤해야 보이는 콜아웃 다시 찾기(`reveal.ts`), 글자 수 상한을 TC 기대 결과에서, 자동 프로필은 TC 장(`--screen`)만 들어감(`limitPlan`)
+- `ec9e359` 같은 이름 콜아웃은 같은 요소로(`borrowSameName`, 4.8 ② 추천 키워드), 화면 밖 목업은 새로 나타난 항목을 가로 위치로, 못 찾으면 고르지 않음
+- (이 커밋) 입력란 조건의 넣는 글자를 테스트 검색어(`testData.query`)로, 확정 뒤에도 입력란이 편집 중이면 Fail 대신 확인 필요. **실제 앱에서 아직 확인 안 함**
+- `pnpm lint`·`typecheck`·`test`(616개) 통과. README(`spikes/p0-8-e2e/README.md`)의 `--link`·`--graph`·`--auto` 절에 규칙을 적어 둠
+
+## 4. 바로 다음 할 일 (순서대로)
+
+1. **입력란 회귀 확인 (Search!65·67)**: 전체 UX 프로필의 4.8은 이제 "글자 수 초과로 검색한 뒤" 화면이다(TC 제목과 같음). 이전엔 입력 중 화면이라 65~67이 통과했다. 원인: ① 입력란에 255자가 차 있어 그걸 늘려 쓰면 상한에 막힘 → 이번 커밋에서 테스트 검색어로 바꿈 ② 브라우저에서 CDP Enter로 확정한 뒤에도 입력란이 편집 중(`activeElement`)으로 남아 scrollLeft가 끝 → 이번 커밋에서 확인 필요로. `--only Search!65,Search!66,Search!67`로 먼저 돌려 볼 것. 앱은 편집이 끝나면 글자를 투명하게 하고 `inputMarqueeOverlay`(처음부터 보임)를 띄운다.
+2. **Search!23 (4.4 화면 이름)**: 전체 UX에서 4.4(Search Option 팝업)를 자동으로 잇게 되면서, OK 뒤 도착 화면 이름을 못 찾아 확인 필요가 됐다. `screenNamesFrom`이 이동 문장 이름만 쓰므로 화면설계서 제목도 이름에 넣는 방안. 또 4.4 ① "Search Option"과 4.2 ⑤ "Search Option 메뉴"가 TC 키 문장 "Option 버튼"에서 겹친다(Search!34 이유 문장이 바뀜).
+3. **Search!47 맨 위로 버튼**: 실험 결과 버튼(`go-top-button`)은 **결과 목록 끝까지 내려야** 나타난다. 테스트 검색어 "b"는 12,676건이라 끝에 못 간다. "jeju"는 ▼ 39번째에 나타남. 사용자에게 "목록 끝까지 갈 수 있는 검색어를 testData에 하나 더 둘지" 물어 둔 상태(답 대기). "b"를 바꾸면 Search!39(카테고리 순서)가 깨진다. 4.2 ⑥(Search!24)도 같은 문제로 못 이음.
+4. **Search!46 항공권 카드**: 화면설계서에 (3-1) 콜아웃이 없다. TC 기대 결과 "Title: {City} Flight Deals" 같은 자리표시 문형으로 결과 카드를 찾는 일반 기능이 필요. 항공권 결과가 나오는 검색어도 사용자에게 받지 못함.
+5. 틀린 TC(Fail 검출): `pnpm spike:tc-mutate` → `--mutations`로 재기 (README "Fail 검출률").
+6. PR 정리: **#34를 닫고 이 브랜치로 새 PR**(사용자 승인됨). PR 설명 초안은 이전 작업자 PC 임시 폴더에 있었음 — 위 3번 내용으로 다시 써도 됨. 이 PC에는 `gh`가 없고, Claude 앱 브라우저 창은 GitHub 로그인 전이라 아직 못 만듦. 사용자는 이전 스레드 때부터 "스레드가 스스로 PR 머지하며 진행"을 승인함(2026-11-27).
+7. 결정로그: 프로젝트 파일 `결정로그-초안/2026-11-27-손매핑없이.md`(가번호 D-047~D-051)에 이번 규칙 4개(격자의 줄, 같은 장 우선·바탕 제목, 글자 수 초과 진입, 스크롤 다시 찾기·같은 이름 빌리기)를 덧붙여야 함.
+
+## 5. 환경 (사용자 PC, Windows)
+
+- 폴더: `C:\Users\twin\Documents\project_auto_qa` = **시연 폴더(8093)** — 코드 갱신·브랜치 전환 금지. 개발·실행은 `project_auto_qa-link`(이 브랜치), 개발용 웹 UI는 `project_auto_qa-dev`(8094).
+- Node: fnm. QA 도구는 Node 22 (`fnm use 22`, Git Bash에서는 `export PATH="$APPDATA/fnm/node-versions/v22.23.5/installation:$PATH"`). 대상 앱은 Node 16.
+- 대상 앱: `C:\travelplus_app\lg_travel_service_app`에서 `npm run serve`(Node 16) → http://localhost:8091. 백엔드·DB는 외부.
+- 자료(커밋 안 함): TC 원본 `Downloads\TravelPlus_앱_TC_v2.0.3.xlsx`(실행할 땐 `TC_testNN.xlsx`로 복사해서), 정답 `Downloads\TravelPlus_앱_QA_결과보고서_v2.0.3.xlsx`, 씨앗 프로필 `Downloads\profile-d.local.json`, 화면설계서 전체 `project_auto_qa\spikes\p0-8-e2e\ux\`, 부분 `...\spec\`.
+- `git config core.autocrlf=true`라 `pnpm format`(prettier --check)은 모든 파일을 CRLF로 잡는다. 바뀐 파일만 `npx prettier --check --end-of-line auto <파일>`로 확인. CI(리눅스)는 정상.
+- 실행은 헤드리스(기본). 종료 팝업에서 OK 금지, BACK 길게 누르기 금지.
+
+```bash
+# 자동 프로필 만들기 (TC는 이름·글자 수 상한 근거로만 읽고 쓰지 않음)
+pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --auto --profile "C:/Users/twin/Downloads/profile-d.local.json" --spec "C:/Users/twin/Documents/project_auto_qa/spikes/p0-8-e2e/ux"
+# Search 시트 실행 + 일치율 (TC 사본에 기록)
+pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8-e2e/out/auto-<시각>/auto-profile.local.json --spec "<같은 화면설계서>" --truth "C:/Users/twin/Downloads/TravelPlus_앱_QA_결과보고서_v2.0.3.xlsx" [--only Search!65]
+```
+
+- 최근 산출물(`spikes/p0-8-e2e/out/`, 이 PC에만): 전체 UX 자동 프로필 `auto-2026-12-01T12-36-35`, 그 실행 `tc-2026-12-01T12-37-58`(14/23), 부분 화면설계서 실행 `tc-2026-12-01T11-47-53`(16/23).
+- 진단 도구: `snapChain.ts`(조상 줄, 글자 없음), `out/dev/`의 `relink.ts`·`relink2.ts`(저장된 스냅숏으로 다시 연결), `navlist.ts`(가린 화면 목록), `tcrows.ts`(TC 행 보기) — `out/`이라 커밋 안 됨.
+
+## 6. 사용자에게 받은 것·기다리는 것
+
+- 받음: 80% 목표(23개 전체 기준), TV 전용 단계는 브라우저에서 불일치로 둠, Search!24는 Fail이 맞음, Search!34는 다음 주 TV에서 정함, AI만 본 Pass는 확인 필요 유지, 화면설계서는 가린 문형만 밖으로.
+- 기다림: 맨 위로 버튼용 두 번째 검색어(3번), 항공권 결과 검색어(Search!46), GitHub 로그인(PR 만들기).
+
+## 7. 작업 기록 (최신이 위)
+
+- 2026-12-01 Claude: 자동 프로필 14→16/23(부분 화면설계서), 전체 UX 내보내기 지원 시작. 입력란 회귀(65·67)와 4.4 이름(23) 남김.
