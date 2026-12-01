@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitClauses } from './clauses';
+import { focusSubject, splitClauses } from './clauses';
 import type { Check, Clause } from './clauses';
 import { checkExactText, checkMaxCount, checkPresence, normalizeText } from './text';
 import { aggregateStep, gateAiVerdict } from './verdict';
@@ -237,5 +237,28 @@ describe('단계 판정 모으기 (D-037)', () => {
 		const s = aggregateStep([result('Admin에서 편성', null, 'none')]);
 		expect(s.verdict).toBe('needs-review');
 		expect(s.explanation).toContain('화면으로 확인할 수 있는 조건이 없음');
+	});
+});
+
+describe('하위 번호 묶음 제목 ("3-1)")', () => {
+	const clauses = splitClauses(
+		[
+			'2)포커스 된 상태에서 4way key 입력 시',
+			'- [►]: 패널에 Focus',
+			'',
+			'3-1)패널에 포커스 된 상태에서 4way key 입력 시',
+			'[▲]: 동작 없음'
+		].join('\n')
+	);
+	it('키 줄에 붙지 않고 새 묶음이 된다', () => {
+		expect(clauses.map((c) => [c.section, c.key, c.text])).toEqual([
+			['포커스 된 상태에서 4way key 입력 시', 'right', '[►] 패널에 Focus'],
+			['패널에 포커스 된 상태에서 4way key 입력 시', 'up', '[▲] 동작 없음']
+		]);
+	});
+	it('묶음 제목이 말하는 포커스 대상', () => {
+		expect(focusSubject('패널에 포커스 된 상태에서 4way key 입력 시')).toBe('패널');
+		expect(focusSubject('포커스 된 상태에서 4way key 입력 시')).toBeNull();
+		expect(focusSubject(null)).toBeNull();
 	});
 });

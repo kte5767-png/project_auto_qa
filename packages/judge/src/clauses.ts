@@ -160,7 +160,18 @@ export const DEFAULT_CLAUSE_OPTIONS: ClauseOptions = {
 };
 
 const KEY_LINE = /^\[\s*(▲|▼|◀|▶|◄|►|OK|Back)\s*\]\s*[:：]?\s*(.*)$/i;
-const SECTION_LINE = /^(\d+)\)\s*([^:：]+?)\s*(?:[:：]\s*(.*))?$/;
+// "2)포커스 된 상태에서", "3-1)스크롤에 포커스 된 상태에서" (하위 번호 묶음도 묶음 제목)
+const SECTION_LINE = /^(\d+(?:-\d+)*)\)\s*([^:：]+?)\s*(?:[:：]\s*(.*))?$/;
+
+/**
+ * 묶음 제목이 다른 요소의 포커스 상태를 말하면 그 요소 이름: "스크롤에 포커스 된 상태에서 4way key 입력 시" → "스크롤".
+ * "포커스 된 상태에서"처럼 대상이 없으면(그 단계의 콜아웃) null
+ */
+export function focusSubject(section: string | null): string | null {
+	const m = /^(.+?)\s*(?:에|에서)\s*포커스\s*(?:가\s*)?(?:된|되어\s*있는|된\s*채)/.exec((section ?? '').trim());
+	const subject = m?.[1]?.trim() ?? '';
+	return subject === '' ? null : subject;
+}
 const KEYS: Record<string, SpecKey> = {
 	'▲': 'up',
 	'▼': 'down',
