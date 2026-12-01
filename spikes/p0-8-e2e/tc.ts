@@ -119,6 +119,7 @@ import {
 } from './common';
 import type { TcKeyTexts, Trail } from './common';
 import { BrowserHost, WebOsHost } from './host';
+import { screenByTcWords, tcScreenTexts } from './tcWords';
 import type { AppHost } from './host';
 import {
 	LINK_REPORT_FORMAT,
@@ -279,6 +280,8 @@ interface Ctx {
 	options: KeyMapOptions;
 	/** 실행 중 상황을 사용자 UI에 알림 (판정과 무관) */
 	live: LiveReporter;
+	/** 화면별 TC 글 (tcWords.ts). 나타남 문장이 화면 이름 대신 그 화면에 있는 것을 부를 때 도착 화면을 찾는다 */
+	tcTexts?: ReadonlyMap<string, string>;
 }
 
 interface ScreenSession {
@@ -2130,7 +2133,13 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 					);
 					continue;
 				}
-				const wantScreen = namedScreen(ctx.profile, clause.text, screen);
+				const byName = namedScreen(ctx.profile, clause.text, screen);
+				// 이름으로 못 정하면: 문장이 부른 것("… 메뉴 제공")을 자기 TC 글에 쓰는 화면이 하나뿐일 때 그 화면
+				const byWords =
+					byName === null && ctx.tcTexts !== undefined
+						? screenByTcWords(clause.text, ctx.tcTexts, screen, (sc) => sc in ctx.profile.screens)
+						: null;
+				const wantScreen = byName ?? byWords?.screen ?? null;
 				if (wantScreen === null && kind === 'transition' && changedTo.length === 0 && left) {
 					// 문장이 가리키는 화면이 앱 프로필에 없다(다른 시트의 페이지·재생 화면). 이 화면을 벗어났는지만 코드로 확인한다
 					results.push(
@@ -2157,16 +2166,17 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 					continue;
 				}
 				const ok = newlyShown(wantScreen);
+				const basis = byWords === null ? '' : ` — "${byWords.subject}"를 ${wantScreen} 화면 TC가 씀`;
 				const what =
-					kind === 'presence'
+					(kind === 'presence'
 						? `${wantScreen} 화면(${ctx.profile.screens[wantScreen]?.names?.[0] ?? ''}) 나타남`
-						: `${wantScreen} 화면`;
+						: `${wantScreen} 화면`) + basis;
 				results.push(
 					res(
 						clause,
 						check,
 						ok ? 'pass' : 'fail',
-						ok ? `OK → ${what}` : `OK 후 ${wantScreen} 화면이 아님 (포커스 ${focusText(after)})`
+						ok ? `OK → ${what}` : `OK 후 ${wantScreen} 화면이 아님 (포커스 ${focusText(after)})${basis}`
 					)
 				);
 			}
@@ -3146,7 +3156,8 @@ async function main(): Promise<void> {
 			specKeyMaps,
 			navs,
 			options,
-			live
+			live,
+			tcTexts: tcScreenTexts(cases)
 		};
 		const runner = new Runner(ctx);
 		try {
