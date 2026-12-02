@@ -218,4 +218,24 @@ describe('메뉴 문장 고르기·시트 이름', () => {
 		]);
 		expect(out.map((x) => x.screen)).toEqual(['9']);
 	});
+	it('장의 첫 화면이 조건이 붙은 상태("바탕 - 상태")면 같은 바탕만 있는 제목의 화면으로 (메뉴로 들어가면 기본 상태)', () => {
+		const titles = new Map<string, string | null>([
+			['9.1', 'My Bag - 로그인 안 했을 때'],
+			['9.2', 'My Bag - 담은 것이 없을 경우'],
+			['9.3', 'My Bag'],
+			['9.4', 'Bag Detail']
+		]);
+		const ids = ['9.1', '9.2', '9.3', '9.4'];
+		const inNine = (s: string): boolean => s.startsWith('9.');
+		expect(
+			sheetMenuTargets([tc('Bag', '9.4', 'x')], inNine, 'Side Menu', ids, titles).map((x) => x.screen)
+		).toEqual(['9.3']);
+		// 바탕만 있는 제목이 없으면 그대로 첫 화면, 첫 화면에 상태가 없어도 그대로
+		const noBare = new Map(titles);
+		noBare.set('9.3', 'My Bag - 담은 것이 있을 경우');
+		expect(sheetMenuTargets([tc('Bag', '9.4', 'x')], inNine, 'Side Menu', ids, noBare)[0]?.screen).toBe('9.1');
+		expect(sheetMenuTargets([tc('Bag', '9.4', 'x')], inNine, 'Side Menu', ['9.3', '9.4'], titles)[0]?.screen).toBe(
+			'9.3'
+		);
+	});
 });

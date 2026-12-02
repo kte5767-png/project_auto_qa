@@ -832,7 +832,7 @@ export function selectorFor(
 
 /**
  * 한 화면의 서로 다른 콜아웃이 같은 앱 요소(같은 선택자)에 이어졌으면 그중 하나만 맞을 수 있다. 점수가 나머지보다
- * margin 이상 높은 하나만 남기고, 가려지지 않으면 모두 고르지 않는다 (같은 근거로 두 콜아웃을 한 요소에 이은 것은 애매함 —
+ * margin 이상 높고 글자 근거도 약하지 않은 하나만 남기고, 아니면 모두 고르지 않는다 (같은 근거로 두 콜아웃을 한 요소에 이은 것은 애매함 —
  * 틀린 요소로 판정하지 않게 대응 없음으로 둔다). 이름이 같은 콜아웃끼리(같은 요소를 부르는 것)는 그대로 둔다.
  * dropped: 고르지 않게 된 콜아웃 번호
  */
@@ -853,8 +853,13 @@ export function dropSharedLinks(
 		if (group.length < 2 || new Set(group.map((c) => clean(c.name))).size === 1) continue;
 		const ranked = [...group].sort((a, b) => (b.best?.score ?? 0) - (a.best?.score ?? 0));
 		const [top, second] = ranked;
+		// 남기는 하나는 글자 근거도 나머지보다 약하지 않아야 한다 (글자가 맞는 콜아웃을 위치만 맞는 콜아웃이 이긴 것은 믿기 어려움)
+		const textOf = (c: AppCalloutLink): number => c.best?.text ?? 0;
 		const keep =
-			top !== undefined && second !== undefined && (top.best?.score ?? 0) - (second.best?.score ?? 0) >= margin
+			top !== undefined &&
+			second !== undefined &&
+			(top.best?.score ?? 0) - (second.best?.score ?? 0) >= margin &&
+			group.every((c) => textOf(c) <= textOf(top))
 				? top
 				: null;
 		for (const c of group) {
