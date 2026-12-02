@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LAYOUT_OPTIONS, layoutSignature, layoutSimilarity, pickUnique } from './layoutSig';
+import { DEFAULT_LAYOUT_OPTIONS, layoutSignature, layoutSimilarity, pickUnique, sameLayout } from './layoutSig';
 import type { RgbaImage } from './layoutSig';
 
 /** 합성 그림: 어두운 배경에 밝은 상자들 (outline이면 테두리만) */
@@ -75,5 +75,14 @@ describe('pickUnique', () => {
 		expect(pickUnique([s('a', 0.9), s('b', 0.8)], 0.6, 0.2)).toBeNull();
 		expect(pickUnique([s('a', 0.9), s('a', 0.85), s('b', 0.4)], 0.6, 0.2)?.item).toBe('a');
 		expect(pickUnique([s('a', 0.5)], 0.6, 0.2)).toBeNull();
+	});
+});
+
+describe('sameLayout', () => {
+	it('묶음 개수·되풀이 수가 같고 크기가 허용 차 안이면 같은 배치 (사진이 뜨기 전·후는 다르다)', () => {
+		const a = layoutSignature(canvas(1600, 300, row(4, 240, 140, 40)));
+		expect(sameLayout(a, layoutSignature(canvas(1600, 300, row(4, 244, 142, 40))))).toBe(true);
+		expect(sameLayout(a, layoutSignature(canvas(1600, 300, row(3, 240, 140, 40))))).toBe(false);
+		expect(sameLayout(a, layoutSignature(canvas(1600, 300, [])))).toBe(false);
 	});
 });

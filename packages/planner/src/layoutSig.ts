@@ -212,3 +212,22 @@ export function pickUnique<T>(
 	if (best.score - second < margin) return null;
 	return { item: best.item, score: best.score, second };
 }
+
+/** 두 서명의 묶음이 같은가 (개수·되풀이 수가 같고 크기가 groupTolerance 안). 캡처가 자리 잡았는지 볼 때 쓴다 */
+export function sameLayout(
+	a: LayoutSignature,
+	b: LayoutSignature,
+	options: LayoutOptions = DEFAULT_LAYOUT_OPTIONS
+): boolean {
+	if (a.groups.length !== b.groups.length) return false;
+	const t = options.groupTolerance;
+	return a.groups.every((g, i) => {
+		const h = b.groups[i];
+		return (
+			h !== undefined &&
+			g.n === h.n &&
+			Math.abs(g.w - h.w) <= Math.max(g.w, h.w) * t &&
+			Math.abs(g.h - h.h) <= Math.max(g.h, h.h) * t
+		);
+	});
+}

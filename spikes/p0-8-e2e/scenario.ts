@@ -78,6 +78,8 @@ export interface Timing {
 	revealStallKeys: number;
 	/** 메뉴 화면 아래 섹션 화면을 찾을 때 ▼를 누를 상한 (목록 끝에서 포커스가 revealStallKeys번 안 움직이면 먼저 멈춤) */
 	maxSectionKeys: number;
+	/** 섹션 캡처: 배치 서명이 두 번 연달아 같을 때까지 찍을 상한 (사진이 늦게 뜨는 동안은 다르다) */
+	maxSectionShots: number;
 	/**
 	 * 확인 없이 글자만 넣은 뒤 앱이 반응(실시간 추천 목록 등)하기를 기다리는 최대 시간 (ms). 포커스 요소가 바뀌면 바로 끝난다
 	 * (고정 대기 아님). 반응이 없는 입력란이면 이만큼 기다린 뒤 넘어간다
@@ -109,6 +111,7 @@ export const DEFAULT_TIMING: Timing = {
 	maxRevealKeys: 30,
 	revealStallKeys: 2,
 	maxSectionKeys: 30,
+	maxSectionShots: 6,
 	typingResponseMs: 5000,
 	submitAfterTypingMs: 2000,
 	maxResetKeys: 12,

@@ -73,6 +73,7 @@ import {
 	buildScreenGraph,
 	containedNameScore,
 	layoutSignature,
+	sameLayout,
 	linkScreenToApp,
 	defaultFocusTarget,
 	matchByName,
@@ -2909,18 +2910,27 @@ async function scanSections(
 		const snap = await takeDomSnapshot(driver, {});
 		const sec = focusedSection(snap, o);
 		if (sec === null) continue;
-		const png = decodePng(await driver.screenshot());
-		const k = png.width / snap.viewport.width;
 		const x = Math.max(0, sec.rect.x);
 		const y = Math.max(0, sec.rect.y - o.sectionPadPx);
 		const right = Math.min(snap.viewport.width, sec.rect.x + sec.rect.width);
 		const bottom = Math.min(snap.viewport.height, sec.rect.y + sec.rect.height + o.sectionPadPx);
 		if (right - x < 20 || bottom - y < 20) continue;
-		steps.push({
-			step: i,
-			key: sec.spotlightId,
-			sig: layoutSignature(png, { x: x * k, y: y * k, width: (right - x) * k, height: (bottom - y) * k }, 1 / k)
-		});
+		// 사진이 늦게 뜨거나 넘어가는 중이면 서명이 달라진다: 연달아 두 번 같은 배치가 나올 때까지 찍는다 (안정화 대기, 상한 있음)
+		let sig: LayoutSignature | null = null;
+		for (let shot = 0; shot < timing.maxSectionShots; shot++) {
+			if (shot > 0) await sleep(timing.pollMs);
+			const png = decodePng(await driver.screenshot());
+			const k = png.width / snap.viewport.width;
+			const now = layoutSignature(
+				png,
+				{ x: x * k, y: y * k, width: (right - x) * k, height: (bottom - y) * k },
+				1 / k
+			);
+			const same = sig !== null && sameLayout(sig, now);
+			sig = now;
+			if (same) break;
+		}
+		if (sig !== null) steps.push({ step: i, key: sec.spotlightId, sig });
 	}
 	return { steps, leave };
 }
