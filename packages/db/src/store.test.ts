@@ -38,7 +38,7 @@ describe.each(targets)('결과·이력 저장소 — %s', (_name, open) => {
 	});
 
 	it('처음 열 때 마이그레이션을 적용하고, 다시 해도 아무것도 하지 않는다', async () => {
-		expect(opened.migrated).toEqual([1]);
+		expect(opened.migrated).toEqual([1, 2]);
 		const db = (opened.store as unknown as { db: Parameters<typeof migrate>[0] }).db;
 		expect(await migrate(db)).toEqual([]);
 		expect(await opened.store.version()).toMatch(/PostgreSQL/);
@@ -167,5 +167,38 @@ describe.each(targets)('결과·이력 저장소 — %s', (_name, open) => {
 		await expect(opened.store.saveRun(bad)).rejects.toThrow();
 		// 묶음 실행이라 실행 줄도 남지 않는다
 		expect(await opened.store.getRun(bad.id)).toBeNull();
+	});
+	it('코드·AI 교차 확인을 저장하고 다시 읽는다 (단계 이력에 일치 여부)', async () => {
+		const cross = {
+			status: 'disagree' as const,
+			model: 'gemma4:e4b',
+			counts: { agree: 0, disagree: 1, uncertain: 0, skipped: 0, opinions: 0 },
+			changed: false,
+			codeStatus: 'pass' as const,
+			items: [{ clause: '조건', mode: 'shadow', code: 'pass', ai: { verdict: 'fail', confidence: 0.8 } }]
+		};
+		const run = fakeRun('tc-2026-11-30T10-00-00', '2026-11-30T10:00:00.000Z', [
+			fakeStep('Cross!1', 'pass', { cross }),
+			fakeStep('Cross!2', 'pass')
+		]);
+		run.cross = {
+			model: 'gemma4:e4b',
+			connected: true,
+			error: null,
+			onDisagree: 'mark',
+			asked: 1,
+			planned: 1,
+			agree: 0,
+			disagree: 1,
+			uncertain: 0,
+			changed: [],
+			ms: 2000
+		};
+		await opened.store.saveRun(run);
+		expect(await opened.store.getRun(run.id)).toEqual(run);
+		expect((await opened.store.stepHistory('Cross!1'))[0]?.cross).toBe('disagree');
+		expect((await opened.store.stepHistory('Cross!2'))[0]?.cross).toBeNull();
+		const listed = (await opened.store.listRuns({ limit: 500 })).find((r) => r.id === run.id);
+		expect(listed?.cross?.disagree).toBe(1);
 	});
 });

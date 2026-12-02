@@ -23,6 +23,39 @@ export interface PlannedStep {
 	label: string;
 }
 
+/** 코드·AI 교차 확인 상태 (@auto-qa/judge CrossStatus): 일치 · 불일치 · 판단 불가 · 못 물음 */
+export type CrossStatus = 'agree' | 'disagree' | 'uncertain' | 'not-checked';
+export const CROSS_STATUSES: readonly CrossStatus[] = ['agree', 'disagree', 'uncertain', 'not-checked'];
+
+/** 단계 하나의 코드·AI 교차 확인 (@auto-qa/judge StepCross). 조건별 내용(items)은 엔진 결과 그대로 */
+export interface StepCrossRecord {
+	status: CrossStatus;
+	model: string;
+	counts: Record<string, number>;
+	/** 교차 확인으로 단계 판정이 바뀌었는가 (일치 시에만 확정 방식에서 불일치) */
+	changed: boolean;
+	/** 교차 확인 전 코드 판정 */
+	codeStatus: StepStatus | null;
+	items: unknown[];
+}
+
+/** 실행 전체 교차 확인 요약 (spikes/p0-8-e2e/crossCheck.ts CrossRunSummary) */
+export interface RunCrossSummary {
+	model: string;
+	connected: boolean;
+	error: string | null;
+	/** mark: 판정은 코드대로 표시만 · review: 불일치면 확인 필요 (예전 결과에는 없음) */
+	onDisagree: 'mark' | 'review' | null;
+	asked: number;
+	planned: number;
+	agree: number;
+	disagree: number;
+	uncertain: number;
+	/** 판정이 바뀐 단계 */
+	changed: string[];
+	ms: number;
+}
+
 /** 단계 하나의 판정 (TC 한 행). key = `시트!행` */
 export interface StepRecord {
 	key: string;
@@ -46,6 +79,8 @@ export interface StepRecord {
 	trail: unknown[];
 	/** 조작 전후 화면 이름 → 파일 */
 	shots: Record<string, string> | null;
+	/** 코드·AI 교차 확인 (--ai-check로 실행했을 때만) */
+	cross: StepCrossRecord | null;
 }
 
 /** 사람 판정(원본 QA 결과)과 비교한 정확도. 명령줄 --truth로 실행했을 때만 */
@@ -77,6 +112,7 @@ export interface RunRecord {
 	planned: PlannedStep[] | null;
 	steps: StepRecord[];
 	score: TruthScore | null;
+	cross: RunCrossSummary | null;
 }
 
 export type StatusCounts = Record<StepStatus, number>;
@@ -101,6 +137,7 @@ export interface RunSummary {
 	/** 막힌 곳 층별 단계 수 (층이 없는 단계는 빠짐) */
 	layers: Record<string, number>;
 	score: TruthScore | null;
+	cross: RunCrossSummary | null;
 }
 
 /** 한 단계(시트!행)의 실행별 판정 */
@@ -113,6 +150,7 @@ export interface StepHistoryEntry {
 	layer: string | null;
 	/** 설명 첫 줄 */
 	explanation: string;
+	cross: CrossStatus | null;
 }
 
 /** 이 실행의 단계 판정과, 같은 단계를 가진 바로 앞 실행(끝난 것)의 판정 */

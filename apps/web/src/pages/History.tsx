@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CROSS_CHIP } from '../cross';
 import { api, circled, duration, when } from '../api';
 import type { DbStatus, RunSummary, StepChange, StepHistoryEntry } from '../api';
 import { go } from '../App';
@@ -79,6 +80,11 @@ function StepHistory({ stepKey }: { stepKey: string }) {
 						<td className="small muted">{TARGET[r.target] ?? r.target}</td>
 						<td>
 							<Chip status={r.status} />
+							{r.cross !== undefined && r.cross !== null && (
+								<span className={`chip ${CROSS_CHIP[r.cross].cls}`} style={{ marginLeft: 4 }}>
+									{CROSS_CHIP[r.cross].text}
+								</span>
+							)}
 						</td>
 						<td className="small muted">
 							{r.layer !== null && r.layer !== 'Pass' && r.layer !== 'Fail' && <b>{r.layer} · </b>}
@@ -181,6 +187,13 @@ export function History() {
 												{agreeText(r.score) !== null && (
 													<div className="small" style={{ color: 'var(--blue)' }}>
 														{agreeText(r.score)}
+													</div>
+												)}
+												{r.cross !== undefined && r.cross !== null && r.cross.connected && (
+													<div className="small muted">
+														로컬 AI 교차 확인 일치 {r.cross.agree} · 불일치{' '}
+														{r.cross.disagree}
+														{r.cross.onDisagree === 'review' ? ' (일치 시에만 확정)' : ''}
 													</div>
 												)}
 											</td>

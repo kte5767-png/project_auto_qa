@@ -28,6 +28,23 @@ describe('runFromRecord', () => {
 		expect(run.steps[0]?.results).toEqual(record.steps[0]?.clauses);
 		expect(run.steps[0]).not.toHaveProperty('shots');
 		expect(run.steps[1]?.shots).toEqual({ 'ok-before': 'a.png' });
+		expect(run.steps[0]).not.toHaveProperty('cross');
+		expect(run.cross).toBeNull();
+	});
+
+	it('교차 확인 결과도 넘긴다', () => {
+		const cross = {
+			status: 'agree' as const,
+			model: 'm',
+			counts: { agree: 1 },
+			changed: false,
+			codeStatus: 'pass' as const,
+			items: []
+		};
+		const run = runFromRecord(
+			fakeRun('tc-c', '2026-12-02T01:00:00.000Z', [fakeStep('Search!1', 'pass', { cross })])
+		);
+		expect(run.steps[0]?.cross).toEqual(cross);
 	});
 
 	it('중지된 실행 · 경로 없는 TC', () => {

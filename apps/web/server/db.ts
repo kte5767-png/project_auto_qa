@@ -121,7 +121,8 @@ export class DbLink {
 			exitCode: null,
 			planned: null,
 			steps: [],
-			score: null
+			score: null,
+			cross: null
 		};
 		await this.use((s) => s.saveRun(record), undefined);
 	}

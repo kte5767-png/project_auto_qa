@@ -85,6 +85,43 @@ describe('runRecordFromFiles', () => {
 		expect(r?.steps[0]?.clauses).toHaveLength(1);
 	});
 
+	it('교차 확인(--ai-check) 결과를 읽고, 깨진 값은 없는 것으로 본다', () => {
+		const cross = {
+			status: 'agree',
+			model: 'gemma4:e4b',
+			counts: { agree: 1, disagree: 0, bad: 'x' },
+			changed: false,
+			codeStatus: 'pass',
+			items: [{ clause: '조건' }]
+		};
+		const r = runRecordFromFiles(
+			{
+				id: 'tc-x',
+				result: {
+					format: RESULT_FORMAT,
+					tc: 'a.xlsx',
+					steps: [
+						step('Search!1', 'pass', { cross }),
+						step('Search!2', 'pass', { cross: { status: '이상' } })
+					],
+					cross: { model: 'gemma4:e4b', connected: true, onDisagree: 'mark', asked: 1, planned: 1, agree: 1 }
+				},
+				progress: null
+			},
+			{ source: 'cli' }
+		);
+		expect(r?.steps[0]?.cross).toEqual({ ...cross, counts: { agree: 1, disagree: 0 } });
+		expect(r?.steps[1]?.cross).toBeNull();
+		expect(r?.cross).toMatchObject({
+			onDisagree: 'mark',
+			asked: 1,
+			agree: 1,
+			disagree: 0,
+			changed: [],
+			error: null
+		});
+	});
+
 	it('result.json 없이 진행 파일이 끝났다고 하면 중지된 실행 (끝난 단계까지)', () => {
 		const r = runRecordFromFiles(
 			{

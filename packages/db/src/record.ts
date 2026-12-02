@@ -2,8 +2,20 @@
  * 실행 폴더의 파일(result.json·progress.json, spikes/p0-8-e2e/tc.ts가 씀) → 저장할 실행 기록 (순수 함수).
  * 파일이 예전 형식이거나 칸이 빠져 있어도 읽을 수 있는 만큼 읽는다. 단계 칸이 깨졌으면 그 단계만 뺀다.
  */
-import { STEP_STATUSES } from './types';
-import type { PlannedStep, RunRecord, RunSource, RunStatus, RunTarget, StepRecord, TruthScore } from './types';
+import { CROSS_STATUSES, STEP_STATUSES } from './types';
+import type {
+	CrossStatus,
+	PlannedStep,
+	RunCrossSummary,
+	RunRecord,
+	RunSource,
+	RunStatus,
+	RunTarget,
+	StepCrossRecord,
+	StepRecord,
+	StepStatus,
+	TruthScore
+} from './types';
 
 export const RESULT_FORMAT = 'auto-qa/tc-run-result';
 export const PROGRESS_FORMAT = 'auto-qa/tc-run-progress';
@@ -28,6 +40,44 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
+const numbers = (v: unknown): Record<string, number> =>
+	isObj(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => num(e[1]) !== null)) : {};
+
+function stepCrossOf(v: unknown): StepCrossRecord | null {
+	if (!isObj(v)) return null;
+	const status = str(v['status']);
+	if (status === null || !(CROSS_STATUSES as readonly string[]).includes(status)) return null;
+	const code = str(v['codeStatus']);
+	return {
+		status: status as CrossStatus,
+		model: str(v['model']) ?? '',
+		counts: numbers(v['counts']),
+		changed: v['changed'] === true,
+		codeStatus: code !== null && (STEP_STATUSES as readonly string[]).includes(code) ? (code as StepStatus) : null,
+		items: Array.isArray(v['items']) ? v['items'] : []
+	};
+}
+
+export function runCrossOf(v: unknown): RunCrossSummary | null {
+	if (!isObj(v) || str(v['model']) === null) return null;
+	const mode = v['onDisagree'];
+	return {
+		model: str(v['model']) ?? '',
+		connected: v['connected'] === true,
+		error: str(v['error']),
+		onDisagree: mode === 'mark' || mode === 'review' ? mode : null,
+		asked: num(v['asked']) ?? 0,
+		planned: num(v['planned']) ?? 0,
+		agree: num(v['agree']) ?? 0,
+		disagree: num(v['disagree']) ?? 0,
+		uncertain: num(v['uncertain']) ?? 0,
+		changed: strings(v['changed']),
+		ms: num(v['ms']) ?? 0
+	};
+}
 
 function stepOf(v: unknown): StepRecord | null {
 	if (!isObj(v)) return null;
@@ -54,7 +104,8 @@ function stepOf(v: unknown): StepRecord | null {
 		screenshot: str(v['screenshot']),
 		clauses: Array.isArray(v['results']) ? v['results'] : [],
 		trail: Array.isArray(v['trail']) ? v['trail'] : [],
-		shots
+		shots,
+		cross: stepCrossOf(v['cross'])
 	};
 }
 
@@ -72,8 +123,6 @@ function plannedOf(v: unknown): PlannedStep[] | null {
 	}
 	return out;
 }
-
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 function scoreOf(v: unknown): TruthScore | null {
 	if (!isObj(v)) return null;
@@ -153,6 +202,7 @@ export function runRecordFromFiles(files: RunFiles, meta: RunMeta): RunRecord | 
 		exitCode: meta.exitCode ?? progressExit ?? (status === 'done' ? 0 : null),
 		planned: plannedOf(progress?.['planned']),
 		steps,
-		score: scoreOf(result?.['score'])
+		score: scoreOf(result?.['score']),
+		cross: runCrossOf(result?.['cross'])
 	};
 }

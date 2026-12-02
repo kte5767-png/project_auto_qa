@@ -249,6 +249,21 @@ pnpm spike:tc-ai spikes/p0-8-e2e/out/tc-<시각> --fake                         
 
 결과: `ai-review.md`, `ai-review.json`. Pass 허용으로 넘어갈지 정할 수: **코드 Fail인데 AI Pass**(틀린 Pass)와 틀린 TC로 바꾼 조건을 AI가 Fail로 잡은 비율.
 
+### 코드·AI 교차 확인 (실행 흐름 안, `--ai-check`, D-045 · 결정 초안 D-054)
+
+TC 실행에 붙여 씁니다. 모든 단계를 코드로 판정하고 **브라우저를 닫은 뒤**, TC 파일에 쓰기 전에 코드가 판정한 조건을 로컬 모델(Ollama, 이 PC 안)에도 화면 캡처와 함께 따로 묻고(코드 설명은 주지 않음) 비교합니다. 코드가 정하지 못한 조건에는 AI 의견만 붙입니다(AI 혼자 Pass를 확정하지 않음). 웹의 새 검수 화면 "로컬 AI 교차 확인"과 같습니다.
+
+```bash
+pnpm spike:tc-run <TC.xlsx> --profile … --spec … --truth <QA 결과.xlsx> --ai-check \
+  [--ai-model gemma4:e4b] [--ai-on-disagree mark|review] [--ai-budget-min 15] [--ai-host 127.0.0.1:11434]
+pnpm spike:tc-run --score out/tc-<시각>/result.json --truth <QA 결과.xlsx> [--mutations <틀린 TC>.mutations.json]
+```
+
+- `--ai-on-disagree mark`(기본): 판정은 코드대로, 불일치는 표시만. `review`: "일치 시에만 확정" — 불일치 단계는 확인 필요로 내리고 두 의견을 Issue Detail에 적음. **어느 쪽으로 할지는 아직 사용자 결정 전** (Search에서 둘 다 재고 정함)
+- 같은 AI 답으로 두 방식을 나란히 잼: 실행 끝과 `--score` 출력, `report.md`의 "교차 확인 방식 비교" 표(원본 QA와 같은 판정·틀린 Pass·틀린 Fail·확인 필요·틀린 TC 검출), 불일치 단계 중 사람 판정과 맞은 쪽(코드/AI). AI는 다시 묻지 않음(`crossCheck.ts` `stepsUnder`)
+- 결과: 단계마다 `cross`(일치·불일치·판단 불가·못 물음, 조건별 AI 답·신뢰도·근거), `result.json`의 `cross` 요약. DB(`run_steps.cross_check`·`cross_status`, `runs.cross_summary`)·웹 결과·보고서·이력에 표시
+- 시간: gemma4:e4b 조건 하나 약 17~19초(모델 올린 뒤, 처음 올리기 약 200초, 사용자 PC 12-03). 시간 예산을 넘기면 남은 조건은 "못 물음"
+
 ### 막힌 곳 (층별)
 
 `report.md`와 콘솔 끝에 Pass가 아닌 단계를 어디서 막혔는지로 나눠 셉니다: 콜아웃 표시 없는 단계 · 진입 경로 없음 · 요소 대응 없음 · 진입 실패(환경·데이터) · TV에서만 확인 · 검사 종류 없음 · 문장 해석 애매 · Fail. 일치율을 올릴 곳을 층별로 보기 위한 집계이고 판정과는 무관합니다.

@@ -67,6 +67,49 @@ describe('reportHtml', () => {
 		expect(html).toContain('캡처 없음');
 	});
 
+	it('교차 확인: 단계 표시·조건별 AI 답과 근거·실행 한 줄 (없으면 아무것도 안 붙임)', () => {
+		expect(html).not.toContain('교차 확인');
+		const run: Run = {
+			...RUN,
+			cross: {
+				model: 'gemma4:e4b',
+				connected: true,
+				error: null,
+				onDisagree: 'mark',
+				asked: 1,
+				planned: 1,
+				agree: 0,
+				disagree: 1,
+				uncertain: 0,
+				changed: [],
+				ms: 1000
+			},
+			steps: [
+				step('S!2', 'pass', {
+					cross: {
+						status: 'disagree',
+						model: 'gemma4:e4b',
+						counts: { disagree: 1 },
+						changed: false,
+						items: [
+							{
+								clause: '타이틀 제공',
+								kind: 'presence',
+								mode: 'shadow',
+								code: 'pass',
+								ai: { verdict: 'fail', confidence: 0.8, reason: '제목 <없음>', error: null, ms: 1 }
+							}
+						]
+					}
+				})
+			]
+		};
+		const h = reportHtml(run, () => false);
+		expect(h).toContain('<span class="x disagree">코드·AI 불일치</span>');
+		expect(h).toContain('타이틀 제공 — 코드 통과, 로컬 AI 실패 0.80 · 불일치 (제목 &lt;없음&gt;)');
+		expect(h).toContain('로컬 AI 교차 확인: gemma4:e4b · 조건 1/1개 물음');
+	});
+
 	it('보고서에 넣을 캡처는 있는 파일만', () => {
 		expect(reportCaptures(RUN, (n) => files.has(n)).sort()).toEqual(['S-2.png', 'S-3-ok-after.png', 'S-3.png']);
 	});

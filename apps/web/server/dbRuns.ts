@@ -30,11 +30,13 @@ export function runFromRecord(r: RunRecord): Run & { source: string; target: str
 			trail: s.trail as Step['trail'],
 			screenshot: s.screenshot,
 			ms: s.ms,
-			...(s.shots === null ? {} : { shots: s.shots })
+			...(s.shots === null ? {} : { shots: s.shots }),
+			...(s.cross === null ? {} : { cross: s.cross as Step['cross'] })
 		})),
 		stage: 'done',
 		stopped: r.status === 'stopped',
 		...(r.exitCode === null ? {} : { exitCode: r.exitCode }),
+		cross: r.cross,
 		source: r.source,
 		target: r.target,
 		status: r.status

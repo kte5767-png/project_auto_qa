@@ -8,6 +8,7 @@ import JSZip from 'jszip';
 import type { Plugin } from 'vite';
 import type { Run } from '../src/api';
 import { DbLink } from './db';
+import { aiArgs } from './runArgs';
 import { runFromRecord } from './dbRuns';
 import { CAPTURE_DIR, reportCaptures, reportHtml } from './report';
 import { LogBuffer, markStopped, pickRunId, runIdAt, sseFrame } from './stream';
@@ -57,6 +58,12 @@ export interface RunRequest {
 	overwrite: boolean;
 	/** 실제 webOS TV에서 실행 (tc.ts --device, .env의 WEBOS_* 설정) */
 	device?: boolean;
+	/** 코드·AI 교차 확인 (tc.ts --ai-check): 판정을 마친 뒤 이 PC의 로컬 모델(Ollama)에도 따로 묻는다 */
+	aiCheck?: boolean;
+	/** 로컬 모델 이름 (Ollama, 예: gemma4:e4b) */
+	aiModel?: string;
+	/** 코드와 AI가 다를 때: mark = 판정은 코드대로 표시만, review = 일치 시에만 확정(불일치면 확인 필요) */
+	aiOnDisagree?: 'mark' | 'review';
 }
 
 let live: Live | null = null;
@@ -108,7 +115,12 @@ async function readProgress(id: string): Promise<Record<string, unknown> | null>
 async function runInfo(id: string): Promise<unknown> {
 	const dir = join(OUT, id);
 	const progress = await readProgress(id);
-	if (progress !== null) return { id, ...progress };
+	if (progress !== null) {
+		if (progress['finished'] !== true) return { id, ...progress };
+		// 끝난 실행: 실행 전체 교차 확인 요약은 result.json에만 있다
+		const done = await readJson<Record<string, unknown>>(join(dir, 'result.json'));
+		return { id, ...progress, cross: done?.['cross'] ?? null };
+	}
 	const result = await readJson<Record<string, unknown>>(join(dir, 'result.json'));
 	if (result === null) return null;
 	const created = (await stat(dir)).mtime.toISOString();
@@ -288,6 +300,7 @@ function startRun(args: RunRequest): Live {
 	if (args.device === true) cli.push('--device');
 	else if (args.headed) cli.push('--headed');
 	if (args.overwrite) cli.push('--overwrite');
+	cli.push(...aiArgs(args));
 	// Windows에서 pnpm·npx는 .cmd라 셸로 띄운다. 인자는 따옴표로 감싼다.
 	// Windows 밖에서는 프로세스 묶음을 따로 만들어 중지할 때 아래 프로세스까지 끝낸다
 	const quoted = cli.map((a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a));
@@ -374,6 +387,9 @@ export function autoQaApi(): Plugin {
 							headed: true,
 							overwrite: false,
 							device: false,
+							aiCheck: false,
+							aiModel: 'gemma4:e4b',
+							aiOnDisagree: 'mark',
 							...saved
 						});
 						return;
@@ -430,6 +446,12 @@ export function autoQaApi(): Plugin {
 						const args = await body<RunRequest>(req);
 						if (!existsSync(args.tc)) {
 							send(res, 400, { error: `TC 파일이 없습니다: ${args.tc}` });
+							return;
+						}
+						try {
+							aiArgs(args);
+						} catch (e) {
+							send(res, 400, { error: e instanceof Error ? e.message : String(e) });
 							return;
 						}
 						// 처음 실행하는 PC에는 out 폴더가 아직 없다

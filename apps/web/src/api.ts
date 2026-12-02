@@ -32,6 +32,52 @@ export interface Step {
 	ms: number;
 	/** 조작 전후 화면 이름 → 파일 */
 	shots?: Record<string, string>;
+	/** 코드·AI 교차 확인 (로컬 AI 교차 확인을 켜고 실행했을 때만) */
+	cross?: StepCross;
+}
+
+// ── 코드·AI 교차 확인 (@auto-qa/judge cross.ts와 같은 모양) ──
+
+export type CrossStatus = 'agree' | 'disagree' | 'uncertain' | 'not-checked';
+
+export interface AiOpinion {
+	verdict: 'pass' | 'fail' | 'uncertain' | null;
+	confidence: number | null;
+	reason: string;
+	error: string | null;
+	ms: number;
+}
+
+export interface CrossItem {
+	clause: string;
+	kind: string;
+	/** shadow: 코드가 판정한 조건 (비교) · review: 코드가 정하지 못한 조건 (AI 의견만) */
+	mode: 'shadow' | 'review';
+	code: 'pass' | 'fail' | 'needs-review' | null;
+	ai: AiOpinion | null;
+}
+
+export interface StepCross {
+	status: CrossStatus;
+	model: string;
+	counts: Record<string, number>;
+	changed: boolean;
+	codeStatus?: StepStatus | null;
+	items: CrossItem[];
+}
+
+export interface RunCross {
+	model: string;
+	connected: boolean;
+	error: string | null;
+	onDisagree?: 'mark' | 'review' | null;
+	asked: number;
+	planned: number;
+	agree: number;
+	disagree: number;
+	uncertain: number;
+	changed: string[];
+	ms: number;
 }
 
 export interface Planned {
@@ -68,6 +114,8 @@ export interface Run {
 	exitCode?: number;
 	/** 결과를 읽어 온 DB 위치 (DB에 저장된 끝난 실행일 때) */
 	storedIn?: string | null;
+	/** 실행 전체 코드·AI 교차 확인 요약 (result.json, 끝난 실행) */
+	cross?: RunCross | null;
 }
 
 // ── 결과·이력 DB (PostgreSQL) ──────────────────────────
@@ -108,6 +156,7 @@ export interface RunSummary {
 	sheets: string[];
 	layers: Record<string, number>;
 	score: TruthScore | null;
+	cross?: RunCross | null;
 }
 
 export interface StepHistoryEntry {
@@ -118,6 +167,7 @@ export interface StepHistoryEntry {
 	status: StepStatus;
 	layer: string | null;
 	explanation: string;
+	cross?: CrossStatus | null;
 }
 
 export interface StepChange {
@@ -141,6 +191,11 @@ export interface Settings {
 	overwrite: boolean;
 	/** 실제 webOS TV에서 실행 (.env의 WEBOS_* 설정). 없으면 브라우저 시뮬레이터 */
 	device?: boolean;
+	/** 판정을 마친 뒤 이 PC의 로컬 AI(Ollama)에도 따로 물어 코드 판정과 비교 */
+	aiCheck?: boolean;
+	aiModel?: string;
+	/** 코드와 AI가 다를 때: mark = 판정은 코드대로 표시만, review = 일치 시에만 확정 */
+	aiOnDisagree?: 'mark' | 'review';
 }
 
 /** 이 화면(웹 서버)에서 띄운 검수 프로세스 */

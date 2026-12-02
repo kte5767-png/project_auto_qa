@@ -1,0 +1,28 @@
+/**
+ * 웹에서 받은 검수 옵션 → tc.ts 명령줄 인자 (순수 함수). 사용자가 적은 값은 명령줄에 그대로 넘기므로 글자를 검사한다.
+ */
+export interface AiRunOptions {
+	/** 코드·AI 교차 확인 (tc.ts --ai-check) */
+	aiCheck?: boolean;
+	/** 로컬 모델 이름 (Ollama, 예: gemma4:e4b) */
+	aiModel?: string;
+	/** 코드와 AI가 다를 때: mark = 판정은 코드대로 표시만, review = 일치 시에만 확정(불일치면 확인 필요) */
+	aiOnDisagree?: 'mark' | 'review';
+}
+
+/** 모델 이름은 Ollama 이름 글자만 (명령줄에 그대로 넘기므로) */
+export function aiArgs(args: AiRunOptions): string[] {
+	if (args.aiCheck !== true) return [];
+	const out = ['--ai-check'];
+	const model = (args.aiModel ?? '').trim();
+	if (model !== '') {
+		if (!/^[\w.:/-]+$/.test(model)) throw new Error(`로컬 모델 이름이 올바르지 않습니다: ${model}`);
+		out.push('--ai-model', model);
+	}
+	if (args.aiOnDisagree !== undefined) {
+		if (args.aiOnDisagree !== 'mark' && args.aiOnDisagree !== 'review')
+			throw new Error('불일치 처리는 mark(표시만) 또는 review(일치 시에만 확정)입니다');
+		out.push('--ai-on-disagree', args.aiOnDisagree);
+	}
+	return out;
+}

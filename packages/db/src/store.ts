@@ -17,6 +17,9 @@ import type {
 	StepHistoryEntry,
 	StepRecord,
 	StepStatus,
+	CrossStatus,
+	RunCrossSummary,
+	StepCrossRecord,
 	StoreStats,
 	TruthScore
 } from './types';
@@ -34,6 +37,7 @@ interface RunRow {
 	exit_code: number | null;
 	planned: PlannedStep[] | null;
 	score: TruthScore | null;
+	cross_summary: RunCrossSummary | null;
 }
 
 interface StepRow {
@@ -53,6 +57,7 @@ interface StepRow {
 	clauses: unknown[];
 	trail: unknown[];
 	shots: Record<string, string> | null;
+	cross_check: StepCrossRecord | null;
 }
 
 /** 목록·비교에서 한 번에 읽는 최대 실행 수 */
@@ -79,13 +84,13 @@ export class SqlStore implements ResultStore {
 	async saveRun(run: RunRecord): Promise<void> {
 		await this.db.transaction(async (tx) => {
 			await tx.query(
-				`INSERT INTO runs (id, tc_file, tc_path, app_url, target, source, status, started_at, finished_at, exit_code, planned, score, saved_at)
-				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, now())
+				`INSERT INTO runs (id, tc_file, tc_path, app_url, target, source, status, started_at, finished_at, exit_code, planned, score, cross_summary, saved_at)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13::jsonb, now())
 				 ON CONFLICT (id) DO UPDATE SET
 					tc_file = EXCLUDED.tc_file, tc_path = EXCLUDED.tc_path, app_url = EXCLUDED.app_url,
 					target = EXCLUDED.target, source = EXCLUDED.source, status = EXCLUDED.status,
 					started_at = EXCLUDED.started_at, finished_at = EXCLUDED.finished_at, exit_code = EXCLUDED.exit_code,
-					planned = EXCLUDED.planned, score = EXCLUDED.score, saved_at = now()`,
+					planned = EXCLUDED.planned, score = EXCLUDED.score, cross_summary = EXCLUDED.cross_summary, saved_at = now()`,
 				[
 					run.id,
 					run.tcFile,
@@ -98,14 +103,15 @@ export class SqlStore implements ResultStore {
 					run.finishedAt,
 					run.exitCode,
 					json(run.planned),
-					json(run.score)
+					json(run.score),
+					json(run.cross)
 				]
 			);
 			await tx.query('DELETE FROM run_steps WHERE run_id = $1', [run.id]);
 			for (const [ord, s] of run.steps.entries()) {
 				await tx.query(
-					`INSERT INTO run_steps (run_id, key, ord, sheet, row_no, tc_id, title, screen, callout, status, explanation, basis, layer, duration_ms, screenshot, clauses, trail, shots)
-					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb)`,
+					`INSERT INTO run_steps (run_id, key, ord, sheet, row_no, tc_id, title, screen, callout, status, explanation, basis, layer, duration_ms, screenshot, clauses, trail, shots, cross_check, cross_status)
+					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb, $20)`,
 					[
 						run.id,
 						s.key,
@@ -124,7 +130,9 @@ export class SqlStore implements ResultStore {
 						s.screenshot,
 						json(s.clauses) ?? '[]',
 						json(s.trail) ?? '[]',
-						json(s.shots)
+						json(s.shots),
+						json(s.cross),
+						s.cross?.status ?? null
 					]
 				);
 			}
@@ -148,6 +156,7 @@ export class SqlStore implements ResultStore {
 			exitCode: row.exit_code,
 			planned: parsed<PlannedStep[] | null>(row.planned),
 			score: parsed<TruthScore | null>(row.score),
+			cross: parsed<RunCrossSummary | null>(row.cross_summary) ?? null,
 			steps: steps.map((s): StepRecord => ({
 				key: s.key,
 				sheet: s.sheet,
@@ -164,7 +173,8 @@ export class SqlStore implements ResultStore {
 				screenshot: s.screenshot,
 				clauses: parsed<unknown[]>(s.clauses),
 				trail: parsed<unknown[]>(s.trail),
-				shots: parsed<Record<string, string> | null>(s.shots)
+				shots: parsed<Record<string, string> | null>(s.shots),
+				cross: parsed<StepCrossRecord | null>(s.cross_check) ?? null
 			}))
 		};
 	}
@@ -232,7 +242,8 @@ export class SqlStore implements ResultStore {
 				durationMs: Number(r.ms ?? 0),
 				sheets: r.sheets ?? [],
 				layers: layers.get(r.id) ?? {},
-				score: parsed<TruthScore | null>(r.score)
+				score: parsed<TruthScore | null>(r.score),
+				cross: parsed<RunCrossSummary | null>(r.cross_summary) ?? null
 			};
 		});
 	}
@@ -251,8 +262,9 @@ export class SqlStore implements ResultStore {
 			status: StepStatus;
 			layer: string | null;
 			explanation: string;
+			cross_status: CrossStatus | null;
 		}>(
-			`SELECT s.run_id, r.started_at, r.tc_file, r.target, s.status, s.layer, s.explanation
+			`SELECT s.run_id, r.started_at, r.tc_file, r.target, s.status, s.layer, s.explanation, s.cross_status
 			 FROM run_steps s JOIN runs r ON r.id = s.run_id
 			 WHERE s.key = $1
 			 ORDER BY r.started_at DESC, r.id DESC
@@ -266,7 +278,8 @@ export class SqlStore implements ResultStore {
 			target: r.target,
 			status: r.status,
 			layer: r.layer,
-			explanation: firstLine(r.explanation)
+			explanation: firstLine(r.explanation),
+			cross: r.cross_status ?? null
 		}));
 	}
 

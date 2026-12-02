@@ -209,7 +209,8 @@ export function renderReview(model: string, results: readonly ReviewResult[]): s
 	return `${lines.join('\n')}\n`;
 }
 
-async function review(
+/** 조건 하나를 로컬 모델에 묻는다 (화면 파일은 실행 폴더에서 읽음). 오류는 결과의 error로 */
+export async function review(
 	client: LlmClient,
 	model: string,
 	dir: string,

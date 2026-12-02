@@ -210,6 +210,51 @@ export function NewRun({ running }: { running: boolean }) {
 						</button>
 					</div>
 
+					<div className="card" style={{ marginTop: 12 }}>
+						<label className="row">
+							<input
+								type="checkbox"
+								checked={s.aiCheck === true}
+								onChange={(e) => set({ aiCheck: e.target.checked })}
+							/>
+							<b style={{ color: 'var(--navy)', whiteSpace: 'nowrap' }}>로컬 AI 교차 확인</b>
+							<span className="small muted">
+								— 판정을 마친 뒤 이 PC의 로컬 모델(Ollama)에도 화면을 따로 물어 코드 판정과 비교합니다 ·
+								외부로 보내지 않음
+							</span>
+						</label>
+						{s.aiCheck === true && (
+							<div className="row small" style={{ marginTop: 10, gap: 16, flexWrap: 'wrap' }}>
+								<label className="row">
+									모델
+									<input
+										style={{ width: 160 }}
+										value={s.aiModel ?? 'gemma4:e4b'}
+										onChange={(e) => set({ aiModel: e.target.value })}
+									/>
+								</label>
+								<label className="row">
+									<input
+										type="radio"
+										name="aiOnDisagree"
+										checked={(s.aiOnDisagree ?? 'mark') === 'mark'}
+										onChange={() => set({ aiOnDisagree: 'mark' })}
+									/>
+									불일치는 표시만 (판정은 코드대로)
+								</label>
+								<label className="row">
+									<input
+										type="radio"
+										name="aiOnDisagree"
+										checked={s.aiOnDisagree === 'review'}
+										onChange={() => set({ aiOnDisagree: 'review' })}
+									/>
+									일치 시에만 확정 (불일치면 확인 필요)
+								</label>
+							</div>
+						)}
+					</div>
+
 					<SectionTitle>
 						<span className="stepbadge">Step 4</span> 검수할 시트
 					</SectionTitle>
@@ -257,6 +302,8 @@ export function NewRun({ running }: { running: boolean }) {
 										{s.device === true
 											? 'TV 실기기 (webOS)'
 											: `브라우저 · ${s.headed ? '화면 보기' : '화면 없이'}`}
+										{s.aiCheck === true &&
+											` · 로컬 AI 교차 확인 (${s.aiOnDisagree === 'review' ? '일치 시에만 확정' : '표시만'})`}
 									</div>
 								</div>
 							</li>

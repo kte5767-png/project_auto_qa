@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { KEY_LABEL, STATUS_LABEL, api, counts, duration, finalStatus, labelOf, runMs, when } from '../api';
 import type { Run, Step, StepHistoryEntry, StepStatus } from '../api';
 import { go } from '../App';
+import { CROSS_CHIP, aiText, crossFor, itemRelation, runCrossText } from '../cross';
 import { reviewGuide } from '../review';
 import type { ReviewGuide } from '../review';
 import { Chip, Deco, DistBar, SectionTitle } from '../ui';
@@ -97,6 +98,14 @@ export function Result({ id }: { id: string | null }) {
 									이력에서 지난 실행과 비교
 								</a>
 							</span>
+						</p>
+					)}
+					{run.cross !== undefined && run.cross !== null && (
+						<p className="small" style={{ margin: '6px 0 0' }}>
+							<span className={`chip ${run.cross.connected ? 'running' : 'waiting'}`}>
+								로컬 AI 교차 확인
+							</span>{' '}
+							<span className="muted">{runCrossText(run.cross)}</span>
 						</p>
 					)}
 				</div>
@@ -255,6 +264,14 @@ export function Result({ id }: { id: string | null }) {
 							<span className="tag">{step.key}</span>
 							<h2>{label(step)}</h2>
 							<Chip status={finalStatus(run, step)} />
+							{step.cross !== undefined && (
+								<span
+									className={`chip ${CROSS_CHIP[step.cross.status].cls}`}
+									title={`로컬 AI ${step.cross.model}`}
+								>
+									{CROSS_CHIP[step.cross.status].text}
+								</span>
+							)}
 							<span className="small muted" style={{ marginLeft: 'auto' }}>
 								{step.tcId ?? ''} · {duration(step.ms)}
 							</span>
@@ -286,6 +303,7 @@ export function Result({ id }: { id: string | null }) {
 											<th>조건 (TC 기대 결과)</th>
 											<th>방법</th>
 											<th>판정</th>
+											{step.cross !== undefined && <th>로컬 AI</th>}
 											<th>근거</th>
 										</tr>
 									</thead>
@@ -302,12 +320,13 @@ export function Result({ id }: { id: string | null }) {
 												>
 													{verdictText(r.verdict)}
 												</td>
+												{step.cross !== undefined && <AiCell item={crossFor(step.cross, r)} />}
 												<td className="small muted">{r.explanation}</td>
 											</tr>
 										))}
 										{step.results.length === 0 && (
 											<tr>
-												<td colSpan={4} className="small muted">
+												<td colSpan={step.cross === undefined ? 4 : 5} className="small muted">
 													판정한 조건이 없습니다
 												</td>
 											</tr>
@@ -326,6 +345,7 @@ export function Result({ id }: { id: string | null }) {
 									<div className="small muted">판정 근거: {step.basis}</div>
 								</div>
 								{step.status === 'needs-review' && <Guide g={reviewGuide(step)} runId={run.id} />}
+								{step.cross !== undefined && <CrossCard cross={step.cross} />}
 								<PastVerdicts stepKey={step.key} runId={run.id} />
 								<div className="card" style={{ marginTop: 14 }}>
 									<b style={{ color: 'var(--navy)' }}>리모컨 입력 경로</b>
@@ -400,6 +420,60 @@ function Guide({ g, runId }: { g: ReviewGuide; runId: string }) {
 }
 
 /** 이 단계(시트!행)의 지난 판정 (결과·이력 DB). DB가 없거나 지난 실행이 없으면 보이지 않는다 */
+const RELATION: Record<ReturnType<typeof itemRelation>, string> = {
+	agree: '일치',
+	disagree: '불일치',
+	opinion: 'AI 의견 (코드가 정하지 못한 조건 · 확정 안 함)',
+	unknown: '판단 불가'
+};
+
+/** 단계의 코드·AI 교차 확인: 조건마다 코드 판정, 로컬 AI 답과 근거 */
+function CrossCard({ cross }: { cross: NonNullable<Step['cross']> }) {
+	return (
+		<div className="card" style={{ marginTop: 14 }}>
+			<b style={{ color: 'var(--navy)' }}>코드·AI 교차 확인</b>{' '}
+			<span className={`chip ${CROSS_CHIP[cross.status].cls}`}>{CROSS_CHIP[cross.status].text}</span>
+			<div className="small muted" style={{ marginTop: 6 }}>
+				이 PC의 로컬 모델 {cross.model}에 화면 캡처와 조건만 따로 물었습니다 (코드 설명은 주지 않음)
+				{cross.changed ? ' · 불일치라 확인 필요로 바꿨습니다' : ' · TC 판정은 코드대로입니다'}
+			</div>
+			<ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18, lineHeight: 1.6 }}>
+				{cross.items.map((i, n) => (
+					<li key={n}>
+						<b>{i.clause}</b> — 코드 {verdictText(i.code)}, 로컬 AI {aiText(i.ai)} ·{' '}
+						{RELATION[itemRelation(i)]}
+						{i.ai !== null && (i.ai.reason !== '' || i.ai.error !== null) && (
+							<div className="muted">{i.ai.reason !== '' ? i.ai.reason : i.ai.error}</div>
+						)}
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
+/** 조건 표의 로컬 AI 칸: 답과 신뢰도, 근거는 마우스를 올리면 */
+function AiCell({ item }: { item: ReturnType<typeof crossFor> }) {
+	if (item === null)
+		return (
+			<td className="small muted" style={{ whiteSpace: 'nowrap' }}>
+				-
+			</td>
+		);
+	const rel = itemRelation(item);
+	const mark = rel === 'agree' ? ' ✓' : rel === 'disagree' ? ' ≠' : rel === 'opinion' ? ' (의견)' : '';
+	return (
+		<td
+			className={`small ${rel === 'disagree' ? 'verdict-fail' : 'muted'}`}
+			style={{ whiteSpace: 'nowrap' }}
+			title={item.ai?.reason ?? item.ai?.error ?? ''}
+		>
+			{aiText(item.ai)}
+			{mark}
+		</td>
+	);
+}
+
 function PastVerdicts({ stepKey, runId }: { stepKey: string; runId: string }) {
 	const [rows, setRows] = useState<StepHistoryEntry[]>([]);
 	useEffect(() => {

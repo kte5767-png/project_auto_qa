@@ -1,0 +1,174 @@
+/**
+ * 실행 흐름 안의 코드·AI 교차 판정 (D-045, 결정 초안 D-054). tc.ts가 모든 단계를 코드로 판정하고 브라우저를 닫은 뒤,
+ * TC 파일에 쓰기 전에 부른다 (테스트 중에는 PC 메모리가 모자라므로 브라우저를 닫고 나서).
+ *
+ * - 코드가 판정한 조건(shadow)과 정하지 못한 조건(review)을 화면 캡처와 함께 로컬 모델(Ollama)에 하나씩 묻는다.
+ *   코드 설명은 주지 않는다 (따라 말하지 않게, ai-review.ts pickItems).
+ * - 결과 적용은 @auto-qa/judge applyCross (onDisagree: mark = 표시만, review = 불일치면 확인 필요).
+ * - 시간 예산(budgetMs)을 넘기면 남은 조건은 묻지 않는다 (못 물음으로 표시). Ollama가 없으면 모두 못 물음.
+ */
+import { applyCross, DEFAULT_CROSS_OPTIONS } from '@auto-qa/judge';
+import type { CrossItem, CrossOptions, StepCross, Verdict } from '@auto-qa/judge';
+import type { LlmClient } from '@auto-qa/llm';
+import { DEFAULT_REVIEW_OPTIONS, pickItems, review } from './ai-review';
+import type { ReviewItem, RunStepLite } from './ai-review';
+
+export interface CrossRunOptions extends CrossOptions {
+	model: string;
+	/** 교차 확인 전체에 쓸 최대 시간 (ms). 넘기면 남은 조건은 묻지 않는다 */
+	budgetMs: number;
+}
+
+export const DEFAULT_CROSS_RUN: CrossRunOptions = {
+	...DEFAULT_CROSS_OPTIONS,
+	model: 'gemma4:e4b',
+	budgetMs: 15 * 60_000
+};
+
+/** 교차 확인에 필요한 단계 칸 (tc.ts StepRun과 같은 모양) */
+export interface CrossStep extends RunStepLite {
+	status: Verdict | 'not-run';
+	explanation: string;
+	cross?: StepCross;
+}
+
+export interface CrossRunSummary {
+	model: string;
+	/** 모델에 연결했는가 */
+	connected: boolean;
+	/** 불일치 처리: mark = 표시만, review = 일치 시에만 확정 */
+	onDisagree: CrossOptions['onDisagree'];
+	error: string | null;
+	asked: number;
+	planned: number;
+	agree: number;
+	disagree: number;
+	uncertain: number;
+	/** 판정이 바뀐 단계 (onDisagree 'review') */
+	changed: string[];
+	ms: number;
+}
+
+/**
+ * 물을 순서: 코드가 판정한 조건(교차 확인)을 먼저, 그다음 코드가 정하지 못한 조건(AI 의견). 같은 묶음 안에서는 단계 순서.
+ * 시간 예산 안에서 "일치 시 확정"에 필요한 것부터 묻기 위해서다
+ */
+export function orderItems(items: readonly ReviewItem[]): ReviewItem[] {
+	return [...items.filter((i) => i.mode === 'shadow'), ...items.filter((i) => i.mode === 'review')];
+}
+
+/** 단계 판정 결과와 물은 결과를 합쳐 단계마다 교차 확인을 적용한다 (순수 함수) */
+export function applyToSteps<T extends CrossStep>(
+	steps: readonly T[],
+	asked: ReadonlyMap<ReviewItem, CrossItem['ai']>,
+	items: readonly ReviewItem[],
+	options: CrossRunOptions
+): T[] {
+	return steps.map((s) => {
+		const mine = items.filter((i) => i.key === s.key);
+		if (mine.length === 0) return s;
+		const cross: CrossItem[] = mine.map((i) => ({
+			clause: i.clause,
+			kind: i.kind,
+			mode: i.mode,
+			code: (i.code ?? null) as Verdict | null,
+			ai: asked.get(i) ?? null
+		}));
+		const r = applyCross({ status: s.status, explanation: s.explanation }, options.model, cross, options);
+		return { ...s, status: r.status, explanation: r.explanation, cross: r.cross };
+	});
+}
+
+export async function crossCheckSteps<T extends CrossStep>(
+	steps: readonly T[],
+	dir: string,
+	client: LlmClient,
+	options: CrossRunOptions = DEFAULT_CROSS_RUN,
+	onProgress: (done: number, total: number, key: string | null) => void = () => undefined,
+	now: () => number = Date.now
+): Promise<{ steps: T[]; summary: CrossRunSummary }> {
+	const started = now();
+	const items = orderItems(pickItems(steps, true, DEFAULT_REVIEW_OPTIONS));
+	const summary: CrossRunSummary = {
+		model: options.model,
+		connected: false,
+		onDisagree: options.onDisagree,
+		error: null,
+		asked: 0,
+		planned: items.length,
+		agree: 0,
+		disagree: 0,
+		uncertain: 0,
+		changed: [],
+		ms: 0
+	};
+	const asked = new Map<ReviewItem, CrossItem['ai']>();
+	if (items.length > 0) {
+		try {
+			const models = await client.models();
+			if (!models.some((m) => m.name === options.model || m.name === `${options.model}:latest`))
+				throw new Error(`로컬 모델 ${options.model}이 없습니다 (ollama pull ${options.model})`);
+			summary.connected = true;
+		} catch (e) {
+			summary.error = e instanceof Error ? e.message : String(e);
+		}
+	}
+	if (summary.connected) {
+		for (const [i, item] of items.entries()) {
+			if (now() - started > options.budgetMs) break;
+			onProgress(i, items.length, item.key);
+			const r = await review(client, options.model, dir, item, false);
+			asked.set(item, {
+				verdict: r.ai,
+				confidence: r.confidence,
+				reason: r.reason,
+				error: r.error,
+				ms: r.ms
+			});
+			summary.asked++;
+		}
+		onProgress(summary.asked, items.length, null);
+	}
+	const out = applyToSteps(steps, asked, items, options);
+	for (const s of out) {
+		if (s.cross === undefined) continue;
+		summary.agree += s.cross.counts.agree;
+		summary.disagree += s.cross.counts.disagree;
+		summary.uncertain += s.cross.counts.uncertain;
+		if (s.cross.changed) summary.changed.push(s.key);
+	}
+	summary.ms = now() - started;
+	return { steps: out, summary };
+}
+
+/**
+ * 저장된 교차 확인 결과(코드 판정·AI 답)로 다른 불일치 처리 방식의 판정을 다시 계산한다 (AI를 다시 묻지 않음).
+ * 같은 AI 답으로 "표시만"과 "일치 시에만 확정"을 나란히 재기 위해서다 (결정 초안 D-054)
+ */
+export function stepsUnder<T extends CrossStep>(steps: readonly T[], options: CrossOptions): T[] {
+	return steps.map((s) => {
+		if (s.cross === undefined) return s;
+		const before = s.cross.codeStatus;
+		const explanation = s.cross.changed ? codeExplanation(s.explanation) : s.explanation;
+		const r = applyCross({ status: before, explanation }, s.cross.model, s.cross.items, options);
+		return { ...s, status: r.status, explanation: r.explanation, cross: r.cross };
+	});
+}
+
+/** 'review'로 내린 단계 설명에서 교차 확인 줄을 떼어 코드 설명만 남긴다 */
+function codeExplanation(text: string): string {
+	return text
+		.split('\n')
+		.filter((l) => !l.startsWith('[교차 확인 불일치]'))
+		.join('\n');
+}
+
+export function crossRunText(s: CrossRunSummary): string {
+	if (s.planned === 0) return '코드·AI 교차 확인: 물을 조건 없음';
+	if (!s.connected) return `코드·AI 교차 확인: 하지 못함 — ${s.error ?? '로컬 AI 연결 안 됨'}`;
+	return (
+		`코드·AI 교차 확인 (${s.model}, ${s.onDisagree === 'review' ? '일치 시에만 확정' : '표시만'}): 조건 ${s.asked}/${s.planned}개 물음 — 일치 ${s.agree} · 불일치 ${s.disagree} · 판단 불가 ${s.uncertain}` +
+		(s.changed.length > 0 ? ` · 확인 필요로 바뀐 단계 ${s.changed.join(', ')}` : '') +
+		` (${Math.round(s.ms / 1000)}초)`
+	);
+}

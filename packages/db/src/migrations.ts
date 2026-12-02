@@ -55,6 +55,15 @@ CREATE TABLE run_steps (
 );
 CREATE INDEX run_steps_key_idx ON run_steps (key);
 `
+	},
+	{
+		version: 2,
+		name: '코드·AI 교차 확인',
+		sql: `
+ALTER TABLE runs ADD COLUMN cross_summary jsonb;
+ALTER TABLE run_steps ADD COLUMN cross_check jsonb;
+ALTER TABLE run_steps ADD COLUMN cross_status text CHECK (cross_status IN ('agree', 'disagree', 'uncertain', 'not-checked'));
+`
 	}
 ];
 

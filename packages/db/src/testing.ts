@@ -30,6 +30,7 @@ export function fakeStep(key: string, status: StepStatus, extra: Partial<StepRec
 		clauses: [{ clause: '조건', kind: 'focus', oracle: 'code', verdict: status === 'not-run' ? null : status }],
 		trail: [{ key: 'DOWN', focus: '항목', stable: true }],
 		shots: null,
+		cross: null,
 		...extra
 	};
 }
@@ -50,6 +51,7 @@ export function fakeRun(id: string, startedAt: string, steps: StepRecord[], extr
 		planned: steps.map((s) => ({ key: s.key, screen: s.screen, callout: s.callout, label: s.title ?? '' })),
 		steps,
 		score: null,
+		cross: null,
 		...extra
 	};
 }
