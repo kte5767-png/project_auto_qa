@@ -7,6 +7,9 @@ import { basename, extname, join, resolve } from 'node:path';
 import JSZip from 'jszip';
 import type { Plugin } from 'vite';
 import type { Run } from '../src/api';
+import { DbLink } from './db';
+import { aiArgs } from './runArgs';
+import { runFromRecord } from './dbRuns';
 import { CAPTURE_DIR, reportCaptures, reportHtml } from './report';
 import { LogBuffer, markStopped, pickRunId, runIdAt, sseFrame } from './stream';
 
@@ -14,6 +17,8 @@ import { LogBuffer, markStopped, pickRunId, runIdAt, sseFrame } from './stream';
  * 로컬 API (Vite 개발 서버 안): TC 실행 스크립트(spikes/p0-8-e2e/tc.ts)를 띄우고, 그 실행이 남긴 파일
  * (progress.json·result.json·단계 캡처·실시간 화면)을 화면에 건넨다. 외부 서비스로 아무것도 보내지 않는다.
  * 검수 중 화면은 /api/stream(SSE)으로 진행·로그·실시간 화면이 바뀌는 즉시 받는다.
+ * 결과·이력은 PostgreSQL(@auto-qa/db, .env의 DATABASE_URL)에 저장한다: 검수를 시작하면 '실행 중', 끝나면 단계별 판정 전체.
+ * 명령줄로 돌린 실행 폴더도 목록·이력을 볼 때 맞춰 넣는다. 끝난 실행의 결과 화면은 DB에서 읽는다 (캡처 그림은 실행 폴더 파일).
  */
 const ROOT = resolve(import.meta.dirname, '../../..');
 const SPIKE = join(ROOT, 'spikes/p0-8-e2e');
@@ -53,9 +58,23 @@ export interface RunRequest {
 	overwrite: boolean;
 	/** 실제 webOS TV에서 실행 (tc.ts --device, .env의 WEBOS_* 설정) */
 	device?: boolean;
+	/** 코드·AI 교차 확인 (tc.ts --ai-check): 판정을 마친 뒤 이 PC의 로컬 모델(Ollama)에도 따로 묻는다 */
+	aiCheck?: boolean;
+	/** 로컬 모델 이름 (Ollama, 예: gemma4:e4b) */
+	aiModel?: string;
+	/** 코드와 AI가 다를 때: mark = 판정은 코드대로 표시만, review = 일치 시에만 확정(불일치면 확인 필요) */
+	aiOnDisagree?: 'mark' | 'review';
 }
 
 let live: Live | null = null;
+
+/** 저장소 루트의 .env (DATABASE_URL 등). 이미 있는 환경 변수가 이긴다 */
+const ENV_FILE = join(ROOT, '.env');
+if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
+const db = new DbLink(ROOT, OUT);
+
+/** 지금 이 서버가 실행 중인 검수 (DB 맞추기에서 빼고, 끝날 때 따로 저장) */
+const runningId = (): string | null => (live !== null && live.exitCode === null ? live.runId : null);
 
 function send(res: ServerResponse, status: number, body: unknown): void {
 	res.statusCode = status;
@@ -96,7 +115,12 @@ async function readProgress(id: string): Promise<Record<string, unknown> | null>
 async function runInfo(id: string): Promise<unknown> {
 	const dir = join(OUT, id);
 	const progress = await readProgress(id);
-	if (progress !== null) return { id, ...progress };
+	if (progress !== null) {
+		if (progress['finished'] !== true) return { id, ...progress };
+		// 끝난 실행: 실행 전체 교차 확인 요약은 result.json에만 있다
+		const done = await readJson<Record<string, unknown>>(join(dir, 'result.json'));
+		return { id, ...progress, cross: done?.['cross'] ?? null };
+	}
 	const result = await readJson<Record<string, unknown>>(join(dir, 'result.json'));
 	if (result === null) return null;
 	const created = (await stat(dir)).mtime.toISOString();
@@ -276,6 +300,7 @@ function startRun(args: RunRequest): Live {
 	if (args.device === true) cli.push('--device');
 	else if (args.headed) cli.push('--headed');
 	if (args.overwrite) cli.push('--overwrite');
+	cli.push(...aiArgs(args));
 	// Windows에서 pnpm·npx는 .cmd라 셸로 띄운다. 인자는 따옴표로 감싼다.
 	// Windows 밖에서는 프로세스 묶음을 따로 만들어 중지할 때 아래 프로세스까지 끝낸다
 	const quoted = cli.map((a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a));
@@ -300,6 +325,14 @@ function startRun(args: RunRequest): Live {
 	};
 	child.stdout?.on('data', push);
 	child.stderr?.on('data', push);
+	void db.started({
+		id: runId,
+		tcFile: basename(args.tc),
+		tcPath: args.tc,
+		url: args.url.trim(),
+		target: args.device === true ? 'device' : 'browser',
+		startedAt: state.startedAt
+	});
 	child.on('close', (code) => {
 		const rest = state.log.end();
 		if (rest.length > 0) broadcast('log', { lines: rest, seq: state.log.seq });
@@ -310,6 +343,11 @@ function startRun(args: RunRequest): Live {
 			const progress = await readJson<Record<string, unknown>>(path);
 			const fixed = progress === null ? null : markStopped(progress, state.exitCode ?? -1);
 			if (fixed !== null) await writeFile(path, `${JSON.stringify(fixed)}\n`).catch(() => undefined);
+			await db.saveRunDir(runId, {
+				source: 'web',
+				exitCode: state.exitCode,
+				target: args.device === true ? 'device' : 'browser'
+			});
 			broadcast('live', liveState());
 			await tick();
 		})();
@@ -325,6 +363,8 @@ export function autoQaApi(): Plugin {
 			process.once('exit', () => {
 				if (live !== null && live.exitCode === null) killTree(live.child);
 			});
+			// 켤 때 DB 연결·표 만들기, 그동안 쌓인 실행 폴더를 맞춰 넣는다 (DB가 없으면 아무것도 하지 않음)
+			void db.sync(null, true);
 			server.middlewares.use(async (req, res, next) => {
 				const url = new URL(req.url ?? '/', 'http://localhost');
 				if (!url.pathname.startsWith('/api/')) {
@@ -347,6 +387,9 @@ export function autoQaApi(): Plugin {
 							headed: true,
 							overwrite: false,
 							device: false,
+							aiCheck: false,
+							aiModel: 'gemma4:e4b',
+							aiOnDisagree: 'mark',
 							...saved
 						});
 						return;
@@ -368,6 +411,29 @@ export function autoQaApi(): Plugin {
 						}
 						return;
 					}
+					if (req.method === 'GET' && parts[0] === 'db') {
+						send(res, 200, await db.status());
+						return;
+					}
+					if (req.method === 'GET' && parts[0] === 'history') {
+						// 이력 (DB에서 읽음). DB가 없으면 빈 목록
+						await db.sync(runningId());
+						const limit = Number(url.searchParams.get('limit') ?? '50');
+						if (parts[1] === 'runs') {
+							send(res, 200, await db.use((s) => s.listRuns({ limit }), []));
+							return;
+						}
+						if (parts[1] === 'step') {
+							const key = url.searchParams.get('key') ?? '';
+							send(res, 200, await db.use((s) => s.stepHistory(key, limit), []));
+							return;
+						}
+						if (parts[1] === 'changes') {
+							const id = url.searchParams.get('run') ?? '';
+							send(res, 200, await db.use((s) => s.compareWithPrevious(id), []));
+							return;
+						}
+					}
 					if (req.method === 'GET' && parts[0] === 'live') {
 						send(res, 200, { ...(liveState() as object), log: live?.log.lines ?? [] });
 						return;
@@ -380,6 +446,12 @@ export function autoQaApi(): Plugin {
 						const args = await body<RunRequest>(req);
 						if (!existsSync(args.tc)) {
 							send(res, 400, { error: `TC 파일이 없습니다: ${args.tc}` });
+							return;
+						}
+						try {
+							aiArgs(args);
+						} catch (e) {
+							send(res, 400, { error: e instanceof Error ? e.message : String(e) });
 							return;
 						}
 						// 처음 실행하는 PC에는 out 폴더가 아직 없다
@@ -409,7 +481,20 @@ export function autoQaApi(): Plugin {
 					const dir = runDir(parts[1] ?? '');
 					if (parts[0] === 'runs' && dir !== null) {
 						if (req.method === 'GET' && parts.length === 2) {
-							const info = await runInfo(basename(dir));
+							const id = basename(dir);
+							const file = (await runInfo(id)) as Run | null;
+							// 끝난 실행은 DB에 저장된 결과를 보여 준다 (실행 중이거나 DB에 없으면 파일)
+							const stored =
+								file !== null && !file.finished
+									? null
+									: await db.use(async (s) => {
+											if (file !== null) await db.sync(runningId());
+											return s.getRun(id);
+										}, null);
+							const info =
+								stored !== null && stored.status !== 'running'
+									? { ...runFromRecord(stored), storedIn: db.where }
+									: file;
 							if (info === null) send(res, 404, { error: '없는 실행' });
 							else
 								send(res, 200, {

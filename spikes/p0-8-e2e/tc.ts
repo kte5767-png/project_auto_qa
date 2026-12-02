@@ -58,6 +58,7 @@ import type {
 	Check,
 	CheckResult,
 	Clause,
+	StepCross,
 	StepVerdict,
 	ToggleConsequence,
 	ToggleSample,
@@ -145,6 +146,9 @@ import {
 import type { LinkRow } from './linkReport';
 import { GRAPH_REPORT_FORMAT, gradeGraph, graphReportText, profileMoves, summarizeGraph } from './graphReport';
 import { DEFAULT_LIVE_OPTIONS, LiveReporter, isRunId } from './live';
+import { OllamaClient } from '@auto-qa/llm';
+import { crossCheckSteps, crossRunText, DEFAULT_CROSS_RUN, stepsUnder } from './crossCheck';
+import type { CrossRunSummary } from './crossCheck';
 import {
 	PROFILE_FORMAT,
 	buildRegistry,
@@ -226,7 +230,19 @@ const { values, positionals } = parseArgs({
 		/** 실행 폴더 이름 (사용자 UI가 정해 넘긴다, tc-로 시작). 없으면 시각으로 만든다 */
 		run: { type: 'string' },
 		/** 실시간 앱 화면(live.jpg)을 다시 쓰는 최소 간격 ms. 0이면 받지 않는다 (사용자 UI 미리보기용, 판정과 무관) */
-		'live-frame-ms': { type: 'string', default: String(DEFAULT_LIVE_OPTIONS.frameMs) }
+		'live-frame-ms': { type: 'string', default: String(DEFAULT_LIVE_OPTIONS.frameMs) },
+		/**
+		 * 코드·AI 교차 판정 (D-045, 결정 초안 D-054): 모든 단계를 코드로 판정하고 브라우저를 닫은 뒤, 코드가 판정한 조건을
+		 * 로컬 모델(Ollama)에도 따로 물어 비교하고, 코드가 정하지 못한 조건에는 AI 의견을 붙인다
+		 */
+		'ai-check': { type: 'boolean', default: false },
+		'ai-model': { type: 'string', default: DEFAULT_CROSS_RUN.model },
+		/** Ollama 주소 (이 PC만, 기본 .env의 OLLAMA_HOST 또는 127.0.0.1:11434) */
+		'ai-host': { type: 'string' },
+		/** 교차 확인에 쓸 최대 시간 (분). 넘기면 남은 조건은 묻지 않는다 */
+		'ai-budget-min': { type: 'string', default: String(DEFAULT_CROSS_RUN.budgetMs / 60_000) },
+		/** 코드와 AI가 다를 때: mark = 판정은 코드대로 표시만, review = 일치 시에만 확정(불일치면 확인 필요) */
+		'ai-on-disagree': { type: 'string', default: DEFAULT_CROSS_RUN.onDisagree }
 	}
 });
 const cwd = process.env['INIT_CWD'] ?? process.cwd();
@@ -267,6 +283,8 @@ interface StepRun {
 	/** 조작 전후 화면 (AI 검토용, D-045): 이름 → 파일. 예: { "ok-before": "Search-34-ok-before.png", "ok-after": … } */
 	shots?: Record<string, string>;
 	ms: number;
+	/** 코드·AI 교차 판정 (--ai-check) */
+	cross?: StepCross;
 }
 
 const RESULT_FORMAT = 'auto-qa/tc-run-result';
@@ -2535,7 +2553,9 @@ function detection(steps: readonly StepRun[], mutations: readonly MutationEntryL
 		const step = steps.find((x) => x.key === m.key);
 		const r = step?.results.find((x) => x.kind === (m.kind ?? 'key') && norm(x.clause) === norm(m.after));
 		let mark: string;
-		if (r?.verdict === 'fail') {
+		// 교차 확인이 단계를 확인 필요로 내렸으면(일치 시에만 확정) TC 파일에는 Fail로 남지 않으므로 검출로 세지 않는다
+		const demoted = step?.status === 'needs-review' && step.cross?.changed === true;
+		if (r?.verdict === 'fail' && !demoted) {
 			d.caught.push(m.key);
 			mark = '검출';
 		} else if (r?.verdict === 'pass') {
@@ -2543,7 +2563,12 @@ function detection(steps: readonly StepRun[], mutations: readonly MutationEntryL
 			mark = '**놓침(틀린 Pass)**';
 		} else {
 			d.undecided.push(m.key);
-			mark = step === undefined || step.status === 'not-run' ? '미실행' : '판정 못 함';
+			mark =
+				step === undefined || step.status === 'not-run'
+					? '미실행'
+					: demoted
+						? '교차 확인 불일치로 보류'
+						: '판정 못 함';
 		}
 		const why = r?.explanation ?? step?.explanation ?? '실행 안 됨';
 		d.lines.push(
@@ -2557,6 +2582,60 @@ function detectionText(d: Detection): string[] {
 	return [
 		`틀린 TC 검출 ${pct(d.caught.length, d.total)} · 놓침(틀린 Pass) ${d.missed.length} · 판정 못 함 ${d.undecided.length}`
 	];
+}
+
+/**
+ * 코드·AI 교차 확인 두 방식 비교 (결정 초안 D-054): 같은 AI 답으로 "표시만(mark)"과 "일치 시에만 확정(review)"의
+ * 일치율·틀린 Pass·틀린 TC 검출을 나란히 잰다. 불일치 단계마다 사람 판정과 맞은 쪽(코드/AI)도 센다
+ */
+function crossCompareText(
+	steps: readonly StepRun[],
+	truth: ReadonlyMap<string, Human> | null,
+	mutations: readonly MutationEntryLite[] | null,
+	minConfidence: number
+): string[] {
+	if (!steps.some((s) => s.cross !== undefined)) return [];
+	const lines = ['## 교차 확인 방식 비교 (같은 AI 답)', ''];
+	const modes = [
+		['표시만 (mark)', stepsUnder(steps, { onDisagree: 'mark', minConfidence })],
+		['일치 시에만 확정 (review)', stepsUnder(steps, { onDisagree: 'review', minConfidence })]
+	] as const;
+	lines.push(
+		'| 방식 | 원본 QA와 같은 판정 | 자동 판정 | 틀린 Pass | 틀린 Fail | 확인 필요 | 틀린 TC 검출 |',
+		'|---|---|---|---|---|---|---|'
+	);
+	for (const [name, st] of modes) {
+		const sc = truth === null ? null : score(st, truth);
+		const det = mutations === null ? null : detection(st, mutations);
+		lines.push(
+			`| ${name} | ${sc === null ? '-' : pct(sc.agree, sc.labelled)} | ${sc === null ? '-' : sc.decided} | ${sc?.falsePass.length ?? '-'} | ${sc?.falseFail.length ?? '-'} | ${st.filter((s) => s.status === 'needs-review').length} | ${det === null ? '-' : `${pct(det.caught.length, det.total)} (놓침 ${det.missed.length})`} |`
+		);
+	}
+	const checked = steps.filter((s) => s.cross !== undefined);
+	const n = (st: string): number => checked.filter((s) => s.cross?.status === st).length;
+	lines.push(
+		'',
+		`- 단계 ${checked.length}개 교차 확인 — 일치(교차 확인됨) ${n('agree')} · 불일치 ${n('disagree')} · 판단 불가 ${n('uncertain')} · 못 물음 ${n('not-checked')}`
+	);
+	if (truth !== null) {
+		let codeRight = 0;
+		let aiRight = 0;
+		let agreeWrong = 0;
+		for (const s of checked) {
+			const h = truth.get(s.key);
+			const code = s.cross?.codeStatus;
+			if (h === undefined || (code !== 'pass' && code !== 'fail')) continue;
+			if (s.cross?.status === 'disagree') {
+				if (code === h) codeRight++;
+				else aiRight++;
+			} else if (s.cross?.status === 'agree' && code !== h) agreeWrong++;
+		}
+		lines.push(
+			`- 불일치 단계 중 사람 판정과 맞은 쪽: 코드 ${codeRight} · 로컬 AI ${aiRight}`,
+			`- 일치(교차 확인됨)인데 사람 판정과 다른 단계: ${agreeWrong}`
+		);
+	}
+	return [...lines, ''];
 }
 
 async function readMutations(path: string): Promise<MutationEntryLite[]> {
@@ -3514,16 +3593,20 @@ async function main(): Promise<void> {
 		};
 		if (saved.format !== RESULT_FORMAT) throw new Error(`결과 파일 형식이 아님 (${RESULT_FORMAT})`);
 		console.log(layerText(saved.steps).join('\n'));
-		if (values.truth !== undefined) {
-			const sc = score(saved.steps, await readTruth(resolve(cwd, values.truth)));
+		const truth = values.truth === undefined ? null : await readTruth(resolve(cwd, values.truth));
+		if (truth !== null) {
+			const sc = score(saved.steps, truth);
 			console.log(scoreText(sc).join('\n'));
 			console.log(sc.lines.join('\n'));
 		}
-		if (values.mutations !== undefined) {
-			const det = detection(saved.steps, await readMutations(resolve(cwd, values.mutations)));
+		const muts = values.mutations === undefined ? null : await readMutations(resolve(cwd, values.mutations));
+		if (muts !== null) {
+			const det = detection(saved.steps, muts);
 			console.log(detectionText(det).join('\n'));
 			console.log(det.lines.join('\n'));
 		}
+		const cmp = crossCompareText(saved.steps, truth, muts, DEFAULT_CROSS_RUN.minConfidence);
+		if (cmp.length > 0) console.log(cmp.join('\n'));
 		return;
 	}
 
@@ -3653,6 +3736,7 @@ async function main(): Promise<void> {
 			tc: basename(tcPath),
 			tcPath,
 			url,
+			target: values.device ? 'device' : 'browser',
 			startedAt,
 			planned,
 			steps
@@ -3714,24 +3798,72 @@ async function main(): Promise<void> {
 					: '')
 		);
 
+		// 코드·AI 교차 판정 (브라우저를 닫은 뒤 — 로컬 모델과 메모리를 나눠 쓰지 않게)
+		let cross: CrossRunSummary | null = null;
+		if (values['ai-check']) {
+			const onDisagree = values['ai-on-disagree'];
+			if (onDisagree !== 'mark' && onDisagree !== 'review')
+				throw new Error('--ai-on-disagree는 mark(표시만) 또는 review(불일치면 확인 필요)입니다');
+			const budgetMin = Number(values['ai-budget-min']);
+			if (!Number.isFinite(budgetMin) || budgetMin <= 0) throw new Error('--ai-budget-min은 0보다 큰 분입니다');
+			const host = values['ai-host'] ?? process.env['OLLAMA_HOST'] ?? '127.0.0.1:11434';
+			const client = new OllamaClient({ host: /^https?:\/\//.test(host) ? host : `http://${host}` });
+			live.phase('로컬 AI 교차 확인 준비 중');
+			const r = await crossCheckSteps(
+				steps,
+				out,
+				client,
+				{ ...DEFAULT_CROSS_RUN, model: values['ai-model'], budgetMs: budgetMin * 60_000, onDisagree },
+				(done, total) => live.phase(`로컬 AI 교차 확인 중 (${done}/${total})`)
+			);
+			steps.splice(0, steps.length, ...r.steps);
+			cross = r.summary;
+			console.log(crossRunText(cross));
+		}
+
 		live.phase('TC 파일에 결과 쓰는 중');
 		console.log(
 			`\nTC 파일에 결과 쓰기 (${basename(tcPath)}):\n${await writeResults(tcPath, steps, values.overwrite)}`
 		);
-		const sc = values.truth === undefined ? null : score(steps, await readTruth(resolve(cwd, values.truth)));
+		const truth = values.truth === undefined ? null : await readTruth(resolve(cwd, values.truth));
+		const sc = truth === null ? null : score(steps, truth);
 		if (sc !== null) console.log(scoreText(sc).join('\n'));
-		const det =
-			values.mutations === undefined
-				? null
-				: detection(steps, await readMutations(resolve(cwd, values.mutations)));
+		const muts = values.mutations === undefined ? null : await readMutations(resolve(cwd, values.mutations));
+		const det = muts === null ? null : detection(steps, muts);
 		if (det !== null) console.log(detectionText(det).join('\n'));
 		console.log(layerText(steps).join('\n'));
+		const cmp = crossCompareText(steps, truth, muts, DEFAULT_CROSS_RUN.minConfidence);
+		if (cmp.length > 0) console.log(cmp.join('\n'));
 		live.phase('리포트 쓰는 중');
-		await writeFile(join(out, 'report.md'), report(profile, url, basename(tcPath), steps, sc, det));
 		await writeFile(
-			join(out, 'result.json'),
-			`${JSON.stringify({ format: RESULT_FORMAT, version: 1, tc: basename(tcPath), url, steps }, null, '\t')}\n`
+			join(out, 'report.md'),
+			report(profile, url, basename(tcPath), steps, sc, det) + (cmp.length > 0 ? `\n${cmp.join('\n')}` : '')
 		);
+		// 결과·이력 DB(@auto-qa/db)가 이 파일을 읽어 저장한다: 대상·시각·단계별 막힌 곳 층·사람 판정 비교도 함께
+		const saved = {
+			format: RESULT_FORMAT,
+			version: 1,
+			tc: basename(tcPath),
+			tcPath,
+			url,
+			target: values.device ? 'device' : 'browser',
+			startedAt,
+			finishedAt: new Date().toISOString(),
+			steps: steps.map((s) => ({ ...s, layer: layerOf(s) })),
+			cross,
+			score:
+				sc === null || values.truth === undefined
+					? null
+					: {
+							file: basename(values.truth),
+							labelled: sc.labelled,
+							decided: sc.decided,
+							agree: sc.agree,
+							falsePass: sc.falsePass,
+							falseFail: sc.falseFail
+						}
+		};
+		await writeFile(join(out, 'result.json'), `${JSON.stringify(saved, null, '\t')}\n`);
 		const count = (st: StepStatus): number => steps.filter((x) => x.status === st).length;
 		console.log(
 			`단계 ${steps.length}개 — Pass ${count('pass')} · Fail ${count('fail')} · 확인 필요 ${count('needs-review')} · 미실행 ${count('not-run')}`

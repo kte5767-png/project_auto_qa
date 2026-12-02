@@ -30,6 +30,54 @@ export interface Step {
 	trail: TrailItem[];
 	screenshot: string | null;
 	ms: number;
+	/** 조작 전후 화면 이름 → 파일 */
+	shots?: Record<string, string>;
+	/** 코드·AI 교차 확인 (로컬 AI 교차 확인을 켜고 실행했을 때만) */
+	cross?: StepCross;
+}
+
+// ── 코드·AI 교차 확인 (@auto-qa/judge cross.ts와 같은 모양) ──
+
+export type CrossStatus = 'agree' | 'disagree' | 'uncertain' | 'not-checked';
+
+export interface AiOpinion {
+	verdict: 'pass' | 'fail' | 'uncertain' | null;
+	confidence: number | null;
+	reason: string;
+	error: string | null;
+	ms: number;
+}
+
+export interface CrossItem {
+	clause: string;
+	kind: string;
+	/** shadow: 코드가 판정한 조건 (비교) · review: 코드가 정하지 못한 조건 (AI 의견만) */
+	mode: 'shadow' | 'review';
+	code: 'pass' | 'fail' | 'needs-review' | null;
+	ai: AiOpinion | null;
+}
+
+export interface StepCross {
+	status: CrossStatus;
+	model: string;
+	counts: Record<string, number>;
+	changed: boolean;
+	codeStatus?: StepStatus | null;
+	items: CrossItem[];
+}
+
+export interface RunCross {
+	model: string;
+	connected: boolean;
+	error: string | null;
+	onDisagree?: 'mark' | 'review' | null;
+	asked: number;
+	planned: number;
+	agree: number;
+	disagree: number;
+	uncertain: number;
+	changed: string[];
+	ms: number;
 }
 
 export interface Planned {
@@ -64,6 +112,74 @@ export interface Run {
 	/** 중지·오류로 단계 도중에 끝남 */
 	stopped?: boolean;
 	exitCode?: number;
+	/** 결과를 읽어 온 DB 위치 (DB에 저장된 끝난 실행일 때) */
+	storedIn?: string | null;
+	/** 실행 전체 코드·AI 교차 확인 요약 (result.json, 끝난 실행) */
+	cross?: RunCross | null;
+}
+
+// ── 결과·이력 DB (PostgreSQL) ──────────────────────────
+
+export interface DbStatus {
+	enabled: boolean;
+	connected: boolean;
+	kind: 'postgres' | 'pglite' | null;
+	where: string | null;
+	version: string | null;
+	error: string | null;
+	runs: number;
+	steps: number;
+	lastAt: string | null;
+}
+
+export interface TruthScore {
+	file: string | null;
+	labelled: number;
+	decided: number;
+	agree: number;
+	falsePass: string[];
+	falseFail: string[];
+}
+
+export interface RunSummary {
+	id: string;
+	tcFile: string;
+	url: string;
+	target: 'browser' | 'device';
+	source: 'web' | 'cli';
+	status: 'running' | 'done' | 'stopped';
+	startedAt: string;
+	finishedAt: string | null;
+	planned: number;
+	counts: Record<StepStatus, number>;
+	durationMs: number;
+	sheets: string[];
+	layers: Record<string, number>;
+	score: TruthScore | null;
+	cross?: RunCross | null;
+}
+
+export interface StepHistoryEntry {
+	runId: string;
+	startedAt: string;
+	tcFile: string;
+	target: 'browser' | 'device';
+	status: StepStatus;
+	layer: string | null;
+	explanation: string;
+	cross?: CrossStatus | null;
+}
+
+export interface StepChange {
+	key: string;
+	screen: string;
+	callout: string | null;
+	title: string | null;
+	after: StepStatus;
+	before: StepStatus | null;
+	previousRunId: string | null;
+	previousAt: string | null;
+	previousTcFile: string | null;
 }
 
 export interface Settings {
@@ -75,6 +191,11 @@ export interface Settings {
 	overwrite: boolean;
 	/** 실제 webOS TV에서 실행 (.env의 WEBOS_* 설정). 없으면 브라우저 시뮬레이터 */
 	device?: boolean;
+	/** 판정을 마친 뒤 이 PC의 로컬 AI(Ollama)에도 따로 물어 코드 판정과 비교 */
+	aiCheck?: boolean;
+	aiModel?: string;
+	/** 코드와 AI가 다를 때: mark = 판정은 코드대로 표시만, review = 일치 시에만 확정 */
+	aiOnDisagree?: 'mark' | 'review';
 }
 
 /** 이 화면(웹 서버)에서 띄운 검수 프로세스 */
@@ -115,7 +236,15 @@ export const api = {
 		),
 	fileUrl: (id: string, name: string) => `/api/runs/${id}/file/${encodeURIComponent(name)}`,
 	tcUrl: (id: string) => `/api/runs/${id}/tc`,
-	reportUrl: (id: string) => `/api/runs/${id}/report`
+	reportUrl: (id: string) => `/api/runs/${id}/report`,
+	db: () => fetch('/api/db').then((r) => json<DbStatus>(r)),
+	historyRuns: (limit = 50) => fetch(`/api/history/runs?limit=${limit}`).then((r) => json<RunSummary[]>(r)),
+	stepHistory: (key: string, limit = 30) =>
+		fetch(`/api/history/step?key=${encodeURIComponent(key)}&limit=${limit}`).then((r) =>
+			json<StepHistoryEntry[]>(r)
+		),
+	changes: (runId: string) =>
+		fetch(`/api/history/changes?run=${encodeURIComponent(runId)}`).then((r) => json<StepChange[]>(r))
 };
 
 export const STATUS_LABEL: Record<StepStatus | 'waiting' | 'running', string> = {

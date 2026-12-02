@@ -23,13 +23,16 @@ pnpm web            # http://127.0.0.1:8093
   - **확인 필요**는 사람에게 통과/실패를 고르게 하지 않고, 캡처(도착 순간·OK 전후)와 함께 **이유 · 자동 QA가 확인한 방법(리모컨 경로, 조건별 수단과 결과) · 직접 확인하려면**을 보여 준다 (`src/review.ts`, 2026-12-01 사용자 결정).
   - 마지막에 **결과 TC 엑셀**(원본 양식, Passed + [확인 필요])과 **결과 보고서**(zip: `결과보고서.html` + `captures/`, `server/report.ts`)를 내려받는다.
 - 명령줄로 실행한 결과도 `spikes/p0-8-e2e/out/tc-*`에 있으면 그대로 보입니다.
+- **이력** (결과·이력 DB, PostgreSQL — `packages/db/README.md`): 검수를 시작하면 '실행 중', 끝나면 단계별 P/F·이유·막힌 곳 층·리모컨 경로를 DB에 저장합니다. 이력 화면은 DB에서 읽어 실행 기록(판정 분포·시트·원본 QA 비교), **직전 실행 대비 바뀐 단계**(같은 시트!행을 가진 바로 앞의 끝난 실행과 비교), **단계 이력**(한 단계의 실행별 판정)을 보여 줍니다. 끝난 실행의 결과 화면은 DB에서 읽고("DB 저장" 표시), 단계 상세에 그 단계의 지난 판정이 붙습니다. 저장소 루트 `.env`에 `DATABASE_URL`이 없으면 DB 없이 파일만으로 돕니다.
 
 ## 구조
 
 - `server/api.ts`: Vite 개발 서버 안의 로컬 API (`/api/runs`, `/api/run`, `/api/stream`, `/api/live`, `/api/stop`, 캡처·실시간 화면·TC 파일 제공). 실행 폴더 이름·파일 이름만 받아 경로 밖으로 나가지 않습니다. 화면을 보는 사람이 있을 때만 지금 실행의 `progress.json`·`live.jpg`가 바뀌었는지 150ms마다 확인해 보냅니다.
 - `server/stream.ts`: SSE 이벤트·로그 줄 나누기·지금 볼 실행 고르기·중간에 끝난 진행 파일 고치기 (순수 함수, 테스트 있음).
+- `server/db.ts`: 결과·이력 DB 연결(`@auto-qa/db`), 시작·끝 저장, 실행 폴더 맞추기, 연결 실패 시 파일로만. `/api/db`, `/api/history/runs|step|changes`. `server/dbRuns.ts`: DB 실행 → 결과 화면 모양 (순수 함수).
+- 개발 서버는 `vite --configLoader runner`로 켭니다 (설정이 TypeScript 워크스페이스 패키지 `@auto-qa/db`를 읽기 때문).
 - `src/live.ts`·`src/useLiveStream.ts`: 받은 이벤트를 모으는 상태(순수 함수, 테스트 있음)와 EventSource 연결.
-- `src/pages/*`: 화면 4개. `src/styles.css`: 판넬 색(네이비 #0B2559, 블루 #1E4C8F, 라이트 #DCE6F3)·글꼴(Paperlogy, Pretendard).
+- `src/pages/*`: 화면 5개 (홈·새 검수·검수 중·결과·이력). `src/styles.css`: 판넬 색(네이비 #0B2559, 블루 #1E4C8F, 라이트 #DCE6F3)·글꼴(Paperlogy, Pretendard).
 
 ## 아직 없는 것 (시안에는 있음)
 

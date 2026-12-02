@@ -20,6 +20,10 @@ SEED="${QA_SEED:-$DL/profile-d.local.json}"
 SPEC_IMAGES="${QA_SPEC_IMAGES:-out/ux-img}"
 IMG_ARGS=()
 [ -n "$SPEC_IMAGES" ] && [ -e "$SPEC_IMAGES" ] && IMG_ARGS=(--spec-images "$SPEC_IMAGES")
+# 코드·AI 교차 확인 (D-054 초안): QA_AI_CHECK=1이면 Search(4) 실행·틀린 TC 실행에 --ai-check(표시만, 판정은 코드대로)를 붙여
+# 같은 AI 답으로 두 방식(표시만 / 일치 시에만 확정)을 나란히 잰다. 로컬 Ollama 모델 필요 (QA_AI_MODEL, 기본 gemma4:e4b)
+AI_ARGS=()
+[ "${QA_AI_CHECK:-}" = "1" ] && AI_ARGS=(--ai-check --ai-model "${QA_AI_MODEL:-gemma4:e4b}")
 # 비교 기준 (12-02 머지 시점의 좋은 실행, out/에만 있음)
 BASE_SEARCH_PROFILE="${QA_BASE_SEARCH_PROFILE:-out/auto-2026-12-01T23-13-31}"
 BASE_SEARCH_RUN="${QA_BASE_SEARCH_RUN:-out/tc-2026-12-01T23-15-07}"
@@ -37,8 +41,10 @@ for CH in "$@"; do
   [ "$CH" = "4" ] && node tools/diff-profile.mjs "$BASE_SEARCH_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Search 자동 프로필 기준 대비 /' >> out/generality.txt
   [ "$CH" = "7" ] && node tools/diff-profile.mjs "$BASE_SETTINGS_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Settings 자동 프로필 기준 대비 /' >> out/generality.txt
   cp "$TC_SRC" "$TC"
-  timeout 3000 npx tsx tc.ts "$TC" --screen "$CH" --profile "$P/auto-profile.local.json" --spec "$SPEC" --truth "$TRUTH" > "out/gen-run-$CH.log" 2>&1
-  grep -E "자동 대상 단계|원본 QA와 같은|틀린 Pass|^Pass [0-9]|^Fail [0-9]|^확인 필요|^진입|^요소 대응|^문장 해석|^검사 종류|^콜아웃 표시|^단계 [0-9]+개|^미실행|앱이 준비되지 않음" "out/gen-run-$CH.log" >> out/generality.txt
+  RUN_AI=()
+  [ "$CH" = "4" ] && RUN_AI=("${AI_ARGS[@]}")
+  timeout 4200 npx tsx tc.ts "$TC" --screen "$CH" --profile "$P/auto-profile.local.json" --spec "$SPEC" --truth "$TRUTH" "${RUN_AI[@]}" > "out/gen-run-$CH.log" 2>&1
+  grep -E "코드·AI 교차 확인|^\| (방식|표시만|일치 시에만)|^- (단계 [0-9]+개 교차|불일치 단계|일치\(교차)|자동 대상 단계|원본 QA와 같은|틀린 Pass|^Pass [0-9]|^Fail [0-9]|^확인 필요|^진입|^요소 대응|^문장 해석|^검사 종류|^콜아웃 표시|^단계 [0-9]+개|^미실행|앱이 준비되지 않음" "out/gen-run-$CH.log" >> out/generality.txt
   echo "" >> out/generality.txt
 done
 echo ALLDONE >> out/generality.txt
@@ -49,7 +55,8 @@ case " $* " in *" 4 "*)
   echo "## Search 조건별 판정: 기준 실행 대비 (차이 0이어야 함 — 차이가 나면 원인 확인 전 머지 금지)" >> out/generality.txt
   node tools/diff-result.mjs "$BASE_SEARCH_RUN/result.json" "$D/result.json" >> out/generality.txt
   npx tsx mutate.ts "$TC_SRC" --baseline "$D/result.json" --out "$DL/TC_gen-mut.xlsx" --sheet Search --kinds key,count,exact-text > /dev/null 2>&1
-  npx tsx tc.ts "$DL/TC_gen-mut.xlsx" --profile "$P4/auto-profile.local.json" --spec "$SPEC" --mutations "$DL/TC_gen-mut.xlsx.mutations.json" > out/gen-mut.log 2>&1
-  grep -E "틀린 TC 검출" out/gen-mut.log | tail -1 >> out/generality.txt
+  npx tsx tc.ts "$DL/TC_gen-mut.xlsx" --profile "$P4/auto-profile.local.json" --spec "$SPEC" --mutations "$DL/TC_gen-mut.xlsx.mutations.json" "${AI_ARGS[@]}" > out/gen-mut.log 2>&1
+  grep -E "^틀린 TC 검출" out/gen-mut.log | tail -1 >> out/generality.txt
+  grep -E "코드·AI 교차 확인|^\| (방식|표시만|일치 시에만)" out/gen-mut.log >> out/generality.txt
   echo MUTDONE >> out/generality.txt
 ;; esac

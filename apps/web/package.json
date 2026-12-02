@@ -5,10 +5,11 @@
 	"type": "module",
 	"description": "사용자 UI 1차 (D-041): 새 검수 → 검수 중 → 결과. 로컬 PC에서 Vite 개발 서버로 실행하고 TC 실행 스크립트를 불러 쓴다",
 	"scripts": {
-		"dev": "vite",
+		"dev": "vite --configLoader runner",
 		"typecheck": "tsc --noEmit -p tsconfig.json"
 	},
 	"dependencies": {
+		"@auto-qa/db": "workspace:*",
 		"jszip": "^3.10.1",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1"

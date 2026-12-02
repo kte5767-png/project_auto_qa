@@ -1,9 +1,16 @@
 # 인수인계 (다음 작업자용)
 
 이 저장소는 여러 AI가 번갈아 작업합니다. 작업을 시작하기 전에 이 파일을 읽고, 끝낼 때 맨 아래 "작업 기록"에 한 줄을 남기고 이 파일을 고쳐 주세요.
-기준 시각: 2026-12-03 00:30 KST · main (PR #36~#47 머지됨, #34 닫음) + 브랜치 `claude/project-thread-w82gme`(범용성 4차) · 작성: Claude
+기준 시각: 2026-12-03 02:40 KST · main (PR #36~#48 머지됨, #34 닫음) + 브랜치 `claude/project-thread-z0yvfy`(판넬 기능 실제 구현 — 결과·이력 DB, 코드·AI 교차 판정) · 작성: Claude
 
 ## 0. 먼저 읽을 것 — 지금 상태 한눈에 (다음 작업자용 요약)
+
+- **지금 할 일 = 판넬에 적힌 기능을 전부 실제로 작동시키기** (사용자 지시 12-03 00:30: "시연은 Search만 하더라도 판넬 기능이 안 되면 사기", "범용성 확장은 잠시 멈추고 아예 구현 안 된 항목부터, 실제 TV는 맨 마지막"). 판넬 대비 상태:
+  - ✅ 웹 대시보드·실시간 진행·결과 P/F 요약·결과 엑셀/보고서, Figma 플러그인, TC 조건 분해·코드 판정, 화면설계서 길 찾기·경로 계산·리모컨 조작(브라우저), TC 원본 P/F 기록, 진입·연결·판정 정확도 측정
+  - ✅ **PostgreSQL 결과·이력 저장** (12-03, 3번 첫 항목, `packages/db`) — 이 브랜치
+  - 🔶 **코드·AI 교차 판정을 실행 흐름·웹 결과에** (12-03, `--ai-check`·웹 "로컬 AI 교차 확인", 이 브랜치) — 코드·화면 완료. 남은 것: PC에서 Search로 두 방식(표시만 / 일치 시에만 확정) 측정 → **사용자가 방식 선택**(그 전 기본은 표시만)
+  - ⬜ **Ollama로 TC 해석·요소 연결 보조** (지금은 코드만 함) — 그다음
+  - 🔶 실제 TV 실행: 드라이버·`--device`는 있고 가짜 TV로만 확인 — 맨 마지막
 
 - **Search 시트는 됨**: 원본 QA와 같은 판정 18/23 (78%), 틀린 Pass 0, 일부러 틀린 TC 16/16 검출. 남은 5개는 TV 전용·사용자가 Fail로 정한 것·Marquee 시작 시간(앱 0.7초 vs TC 2초, 확인 필요)이라 브라우저에서 더 올릴 것이 없음.
 - **Settings 시트는 일부**: 6/16, 틀린 Pass/Fail 0.
@@ -82,6 +89,23 @@
 시트 크기 (자동 단계 수): Home 171, My Luggage 67, Destinations 52, Policy 43, Video Player 29, Search 23, Settings 23, General 18, Account 5, Exit App 2. Autoplay(Settings!33~47)는 TC에 화면설계서 참조가 없어 선택되지 않음.
 
 ## 3. 이번에 한 것
+
+브랜치 `claude/project-thread-z0yvfy` (판넬 기능 실제 구현 2 — **코드·AI 교차 판정을 실행 흐름에**, 결정 초안 D-054는 claude.ai 프로젝트 `결정로그-초안/2026-12-03-코드AI교차판정.md`):
+
+- judge `cross.ts`(순수): 조건마다 코드 판정 ↔ 로컬 AI 답 비교(일치·불일치·판단 불가·못 물음, 신뢰도 기준 `minConfidence` 0.5), `applyCross`로 단계 적용. `onDisagree` `mark`(판정은 코드대로 표시만, 기본) / `review`(일치 시에만 확정 — 불일치면 확인 필요 + 두 의견). AI 의견만 있는 조건은 확정하지 않음
+- `spikes/p0-8-e2e/crossCheck.ts`: 브라우저를 닫은 뒤 묻기(코드 판정 조건 먼저, 시간 예산), 모델 없으면 못 물음. `stepsUnder`로 같은 AI 답에서 다른 방식 판정을 다시 계산 → `tc.ts`가 두 방식의 일치율·틀린 Pass·틀린 TC 검출을 나란히 출력(`report.md`, `--score`)
+- `tc.ts --ai-check [--ai-model] [--ai-on-disagree] [--ai-budget-min] [--ai-host]`, `result.json`에 단계 `cross`·실행 `cross`. 틀린 TC 검출은 교차 확인으로 확인 필요로 내려간 단계를 검출로 세지 않음
+- DB 마이그레이션 2(`runs.cross_summary`, `run_steps.cross_check`·`cross_status`), 웹: 새 검수에 켜기·모델·방식, 결과 화면 칩("교차 확인됨"·"코드·AI 불일치")·조건 표 로컬 AI 칸·조건별 AI 근거, 보고서·이력에 표시
+- 사용자 PC 시간(12-03): gemma4:e4b 조건 하나 17~19초, 처음 모델 올리기 약 200초
+
+브랜치 `claude/project-thread-z0yvfy` (판넬 기능 실제 구현 1 — **PostgreSQL 결과·이력 저장**, 결정 초안 D-053은 claude.ai 프로젝트 `결정로그-초안/2026-12-03-결과이력DB.md`):
+
+- 새 패키지 `@auto-qa/db` (`packages/db/README.md`): 표 `runs`·`run_steps`, 번호 마이그레이션, `ResultStore`(`saveRun`·`getRun`·`listRuns`·`stepHistory`·`compareWithPrevious`·`stats`). 드라이버 `pg`(PostgreSQL 서버)와 `@electric-sql/pglite`(PostgreSQL 엔진 내장, Docker 없는 PC)를 같은 SQL로. `DATABASE_URL`은 이 PC 안 주소만 허용(회사 자료)
+- 웹 서버(`apps/web/server/db.ts`): 검수 시작 → '실행 중', 끝(정상·중지·오류·TC 파일 오류) → 단계까지 저장. 목록·이력을 볼 때 명령줄 실행 폴더도 맞춰 넣음. DB가 없거나 끊기면 파일로만 돌고 10초 뒤 다시 연결
+- 웹 화면: 새 "이력" 탭(실행 기록·직전 실행 대비 바뀐 단계·단계 이력), 홈에 DB 연결 카드, 결과 화면은 끝난 실행을 DB에서 읽고("DB 저장") 단계 상세에 지난 판정
+- 엔진(`tc.ts`): 판정은 그대로, `result.json`에 대상·시작/끝 시각·단계별 막힌 곳 층(`layer`)·사람 판정 비교(`score`, `--truth` 때)만 더 적음. `progress.json`에 대상
+- 개발 서버는 `vite --configLoader runner` (설정이 TS 워크스페이스 패키지를 읽음). 명령: `pnpm db:up`·`db:status`·`db:migrate`·`db:import`
+- 테스트: 같은 저장소 테스트를 PGlite와 PostgreSQL 서버(`TEST_DATABASE_URL`, CI에 postgres:17 서비스 추가)에서. 전체 742개 통과
 
 브랜치 `claude/project-thread-w82gme` 4차 (범용성 우선 — 사용자 지시 12-02 밤: "Search는 TV에서만 확인할 부분이 대다수라 범용성 먼저"):
 
@@ -165,6 +189,10 @@
 
 ## 4. 바로 다음 할 일 (순서대로)
 
+**12-03 사용자 지시로 아래 1~4항(범용성·장 안쪽 진입)은 잠시 멈춤.** 먼저 0번의 판넬 기능 중 남은 항목, 실제 TV는 맨 마지막.
+
+0. **교차 판정 방식 측정 → 사용자 선택**: PC에서 `generality.sh`의 Search 실행에 `--ai-check`(기본 표시만)를 붙여 한 번 돌리고, 출력의 "교차 확인 방식 비교" 표(같은 AI 답으로 표시만 / 일치 시에만 확정)를 사용자에게 보여 고르게 함. 고른 방식을 `DEFAULT_CROSS_OPTIONS.onDisagree`·웹 기본값에 반영하고 D-054 확정. 그다음 **Ollama로 TC 해석·요소 연결 보조**(코드가 못 정한 곳만, 신뢰도·근거)
+
 1. **장 안쪽 진입 — 남은 것 (Home 섹션 83단계가 가장 큼)**. Destinations 목록 → 상세는 3번 첫 항목으로 열림. 남은 것:
    - **Home 섹션 화면**(3.10·3.14·3.15·3.16·3.19·3.21·3.23·3.30~3.35, 들어오는 선 없음): 메뉴 화면(3)에서 ▼로 내려가며 섹션을 찾아야 함. 탐침(`out/dev/home-probe.mts`, 홈 ▼ 22번 스냅숏 `out/dev/home-snaps/`): 목업 글자(샘플 콘텐츠)는 앱 글자와 거의 안 맞음(글자 근거 1개). 화면 제목·콜아웃 이름 ↔ 섹션 글자 이름 점수(`home-shelf-match.ts`)는 일부 섹션만 1.0(3.19.1·3.31·3.35 등). 12-02 추가 탐침: ▼ 단계별 위치 연결 점수(`home-fit.ts`)는 섹션마다 거의 평평해 가려내지 못함, 제목 낱말 ↔ 섹션 식별자·머리 글자 낱말 겹침(`home-token-match.ts`)은 1개 섹션만 하나로 맞고 나머지는 같은 종류 섹션 여럿이거나 0, 목업 카드 크기(`home-shape.ts`)는 목업에서 카드를 거의 못 뽑음. 홈 섹션은 CMS가 넣는 같은 종류 섹션이 여럿이라, 화면설계서 섹션 = "섹션 종류"로 보고 종류를 알아볼 근거(목업 카드 모양·개수 비교를 프레임 요소에서 제대로 뽑기, 또는 로컬 비전 모델로 목업 ↔ 앱 캡처 맞추기 + 신뢰도)가 필요. 할 일: 근거를 정한 뒤 섹션 화면마다 하나로 가려지는 ▼ 단계만 진입(`{press:'DOWN', until:<섹션 요소>, max}`)으로. 가려지지 않으면 들어가지 않음(틀린 화면 금지). **12-02 저녁 3차(3번)**: 사용자가 이미지 포함 내보내기를 줘서 목업 그림 배치 서명으로 섹션 찾기를 만들었고 `--spec-images`로만 켜짐(기본 끔). 남은 것 ① 재현성: 3.19·3.32는 두 번 다 같은 섹션, 3.23·3.31은 실행마다 맞다 안 맞다 함 — 같은 앱 섹션 캡처를 여러 번 찍어 서명이 갈리면 그 섹션은 비교에서 빼거나, 훑기를 두 번 해 둘 다 같은 답일 때만 쓰기 ② 틀린 Fail: 들어간 섹션에서 TC의 섹션 종류 이름·샘플 제목을 CMS 실제 제목과 글자 그대로 비교(exact-text)해서 Fail — 가장 가까운 화면 글자와 거의 다르면(편집 거리 유사도 낮음) 확인 필요로 두는 규칙을 검토(Search 틀린 TC는 작은 글자 바꾸기라 그대로 잡혀야 함) ③ 끈 상태 기준선을 유지하며 켰을 때 Search·Settings 회귀를 함께 잴 것 (`QA_SPEC_IMAGES=out/ux-img bash tools/generality.sh 3 4 7`)
    - **가상 목록 항목 묶음**: 목록 콜아웃이 첫 항목에만 이어짐(Destinations 5 ③·5.1 ③ 틀린 Fail). 항목마다 감싸는 요소가 따로 있는 가상 목록(목록 칸 > 감싸개 > 항목)도 같은 꼴 사촌 묶음으로 넓히기 — Search 결과 격자도 가상 목록이라 회귀 주의
@@ -184,6 +212,7 @@
 - 자료(커밋 안 함): TC 원본 `Downloads\TravelPlus_앱_TC_v2.0.3.xlsx`(실행할 땐 `TC_testNN.xlsx`로 복사해서), 정답 `Downloads\TravelPlus_앱_QA_결과보고서_v2.0.3.xlsx`, 씨앗 프로필 `Downloads\profile-d.local.json`, 화면설계서 전체 `project_auto_qa\spikes\p0-8-e2e\ux\`, 부분 `...\spec\`.
 - `git config core.autocrlf=true`라 `pnpm format`(prettier --check)은 모든 파일을 CRLF로 잡는다. 바뀐 파일만 `npx prettier --check --end-of-line auto <파일>`로 확인. CI(리눅스)는 정상.
 - 실행은 헤드리스(기본). 종료 팝업에서 OK 금지, BACK 길게 누르기 금지.
+- 결과·이력 DB: 폴더 루트 `.env`의 `DATABASE_URL` (`.env.example`). PostgreSQL 서버면 `pnpm db:up`, Docker가 없으면 `pglite:./.data/pglite`. 비우면 DB 없이 파일만.
 
 ```bash
 # 자동 프로필 만들기 (TC는 이름·글자 수 상한 근거로만 읽고 쓰지 않음)
@@ -203,6 +232,9 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 - 기다림: 없음. (로그인 안 된 상태가 필요한 TC를 어떻게 할지는 필요해지면 사용자에게 물을 것.)
 
 ## 7. 작업 기록 (최신이 위)
+
+- 2026-12-03 Claude: 판넬 기능 실제 구현 2 — 코드·AI 교차 판정을 실행 흐름·DB·웹에(`--ai-check`). 사용자가 교차 판정 방식을 "Search로 둘 다 재고 정하기"로 고름(그 전 기본 표시만). 씨앗 프로필이 12-03 00:28 휴지통으로 갔다가 사용자가 Downloads로 복원함.
+- 2026-12-03 Claude: 판넬 기능 실제 구현 1 — PostgreSQL 결과·이력 저장(`packages/db`, 웹 이력 화면, 결과 화면 DB 읽기). 판정 코드는 바꾸지 않음(`result.json`에 칸만 더함). 판넬 대비 남은 것: 코드·AI 교차 판정을 실행 흐름에, Ollama TC 해석·요소 연결, 실제 TV(맨 마지막). 브랜치 `claude/project-thread-z0yvfy`.
 
 - 2026-12-03 Claude: 범용성 4차 — 섹션 훑기 재현성·같은 번호 화면 제외로 Home 섹션 찾기 기본 켬(Home 0→2/147, 틀린 Pass·Fail 0), 비슷한 글자도 없는 문구 비교는 확인 필요, 메뉴 id 낱말 진입(Account 팝업), 안전 규칙(로그아웃 OK 금지). 전체 시트 틀린 Pass 0. 회귀: Search 18/23·틀린 TC 16/16·차이 0, Settings 6/16·0/0·차이 0(한 번은 환경 흔들림으로 5/16 → 다시 재서 확인). 브랜치 `claude/project-thread-w82gme`.
 
