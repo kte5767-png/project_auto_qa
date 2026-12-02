@@ -76,6 +76,8 @@ export interface Timing {
 	 * (가상 목록이 다시 그리는 중) 한 번으로 멈추면 목록 끝까지 못 간다
 	 */
 	revealStallKeys: number;
+	/** 메뉴 화면 아래 섹션 화면을 찾을 때 ▼를 누를 상한 (목록 끝에서 포커스가 revealStallKeys번 안 움직이면 먼저 멈춤) */
+	maxSectionKeys: number;
 	/**
 	 * 확인 없이 글자만 넣은 뒤 앱이 반응(실시간 추천 목록 등)하기를 기다리는 최대 시간 (ms). 포커스 요소가 바뀌면 바로 끝난다
 	 * (고정 대기 아님). 반응이 없는 입력란이면 이만큼 기다린 뒤 넘어간다
@@ -106,6 +108,7 @@ export const DEFAULT_TIMING: Timing = {
 	maxSearchKeys: 10,
 	maxRevealKeys: 30,
 	revealStallKeys: 2,
+	maxSectionKeys: 30,
 	typingResponseMs: 5000,
 	submitAfterTypingMs: 2000,
 	maxResetKeys: 12,

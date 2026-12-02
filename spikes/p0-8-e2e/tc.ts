@@ -72,6 +72,7 @@ import {
 	dropSharedLinks,
 	buildScreenGraph,
 	containedNameScore,
+	layoutSignature,
 	linkScreenToApp,
 	defaultFocusTarget,
 	matchByName,
@@ -89,6 +90,7 @@ import type {
 	AppScreenLink,
 	KeyAction,
 	KeyMapOptions,
+	LayoutSignature,
 	NavCallout,
 	NavScreen,
 	OperationPlan
@@ -114,6 +116,7 @@ import {
 	focusText,
 	jsonFiles,
 	loadGraphScreens,
+	sectionMockups,
 	loadNavScreens,
 	note,
 	onTrail,
@@ -168,13 +171,16 @@ import {
 	limitPlan,
 	planAutoEntries,
 	rerouteEntry,
+	focusedSection,
+	matchSections,
 	sameView,
 	seedOf,
 	screenNamesFrom,
 	seedQuery,
 	settleDetect
 } from './autoProfile';
-import type { AutoPlanItem } from './autoProfile';
+import type { AutoPlanItem, SectionStep } from './autoProfile';
+import { decodePng } from './png';
 import { menuEntry, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
 import { DEFAULT_TIMING, parseCalloutRef } from './scenario';
 import type { ElementDef, EntryStep, Timing } from './scenario';
@@ -184,6 +190,11 @@ const { values, positionals } = parseArgs({
 	options: {
 		profile: { type: 'string' },
 		spec: { type: 'string', multiple: true, default: [] },
+		/**
+		 * --auto: 목업 그림이 든 화면설계서 내보내기 (Figma 플러그인 "이미지 포함"). 메뉴 화면 아래 섹션 화면을 ▼로 내려가며
+		 * 목업 배치와 맞춰 찾는다. 없으면 --spec 파일에 그림이 있을 때만
+		 */
+		'spec-images': { type: 'string', multiple: true, default: [] },
 		/** 화면설계서 번호 앞부분 (기본 4 = 4.x) */
 		screen: { type: 'string', default: '4' },
 		/** 이 단계만 (예: Search!9,Search!10) */
@@ -2853,6 +2864,47 @@ async function linkMain(
 }
 
 /**
+ * 메뉴 화면을 ▼로 내려가며 단계마다 포커스가 든 섹션(focusedSection)을 캡처해 배치 서명을 만든다. 포커스가 revealStallKeys번
+ * 안 움직이면(목록 끝) 멈춘다. 캡처는 드라이버 화면(브라우저·TV)이라 그림 px ↔ 화면 px 배율을 맞춘다
+ */
+async function scanSections(runner: Runner, driver: Driver, screen: string, timing: Timing): Promise<SectionStep[]> {
+	const opened = await runner.open(screen, [], true);
+	if (opened !== null) return [];
+	const o = DEFAULT_AUTO_OPTIONS;
+	const steps: SectionStep[] = [];
+	let last = '';
+	let stall = 0;
+	for (let i = 1; i <= timing.maxSectionKeys; i++) {
+		const { obs } = await runner.session.press('DOWN', false);
+		const f = obs.focus;
+		const now = f === null ? 'none' : JSON.stringify([f.spotlightId, f.tag, f.rect]);
+		if (now === last) {
+			stall++;
+			if (stall >= timing.revealStallKeys) break;
+			continue;
+		}
+		stall = 0;
+		last = now;
+		const snap = await takeDomSnapshot(driver, {});
+		const sec = focusedSection(snap, o);
+		if (sec === null) continue;
+		const png = decodePng(await driver.screenshot());
+		const k = png.width / snap.viewport.width;
+		const x = Math.max(0, sec.rect.x);
+		const y = Math.max(0, sec.rect.y - o.sectionPadPx);
+		const right = Math.min(snap.viewport.width, sec.rect.x + sec.rect.width);
+		const bottom = Math.min(snap.viewport.height, sec.rect.y + sec.rect.height + o.sectionPadPx);
+		if (right - x < 20 || bottom - y < 20) continue;
+		steps.push({
+			step: i,
+			key: sec.spotlightId,
+			sig: layoutSignature(png, { x: x * k, y: y * k, width: (right - x) * k, height: (bottom - y) * k }, 1 / k)
+		});
+	}
+	return steps;
+}
+
+/**
  * 스크롤해야 보이는 콜아웃 찾기: 지금 포커스에서 목업 위치 쪽 방향키를 누르며(최대 maxKeys번, 포커스가 더 안 움직이면 멈춤)
  * 화면마다 그 콜아웃을 다시 이어 본다. 처음 화면에 없던 요소가 하나로·안정적으로 맞으면 그 연결 (@auto-qa/planner revealedLink)
  */
@@ -2919,6 +2971,14 @@ async function autoMain(
 	const graphScreens = await loadGraphScreens(specFiles);
 	const graph = buildScreenGraph(graphScreens);
 	const names = screenNamesFrom(graph);
+	// 섹션 화면 찾기용 목업 배치 서명 (이 장 화면만, 그림이 든 내보내기가 있을 때만)
+	const imageFiles = values['spec-images'].length > 0 ? await jsonFiles(values['spec-images'], cwd) : specFiles;
+	const sectionSigs = await sectionMockups(
+		imageFiles,
+		(id) => inChapter(id, values.screen),
+		DEFAULT_AUTO_OPTIONS.sectionPadPx
+	);
+	if (sectionSigs.size > 0) console.log(`목업 그림으로 배치 서명을 만든 화면 ${sectionSigs.size}개`);
 	// TC가 보는 장(--screen)의 화면과 거기로 가는 앞 화면만 (전체 내보내기의 다른 장 화면은 들어가지 않음)
 	const plan = limitPlan(planAutoEntries(graph, profile), (id) => inChapter(id, values.screen));
 	const query = seedQuery(profile);
@@ -3257,6 +3317,53 @@ async function autoMain(
 						note: `${screen}에서 콜아웃 ${target.no}로 (탭)`
 					});
 					planned.add(id);
+				}
+				// 탭으로도 못 찾은 섹션 화면: 메뉴 화면을 ▼로 내려가며 섹션마다 캡처해 목업 배치와 맞춘다 (목업 그림이 있을 때만).
+				// 하나로 가려지는 섹션만 "그 섹션까지 ▼" 진입으로 (matchSections), 애매하면 들어가지 않음
+				const leftover = [...specNavs.keys()].filter(
+					(id) =>
+						id !== screen &&
+						!planned.has(id) &&
+						inChapter(id, values.screen) &&
+						sectionSigs.has(id) &&
+						!graph.edges.some((e) => e.to === id)
+				);
+				if (leftover.length > 0 && driver !== undefined) {
+					const steps = await scanSections(runner, driver, screen, ctx.timing);
+					const matched = matchSections(
+						new Map(leftover.map((id) => [id, sectionSigs.get(id) as LayoutSignature])),
+						steps
+					);
+					console.log(
+						`    ▼ ${steps.length}단계에서 섹션 ${new Set(steps.map((s) => s.key)).size}개를 목업과 맞춤`
+					);
+					for (const id of leftover) {
+						const m = matched.get(id);
+						if (m === undefined) {
+							console.log(`    ${id}: 목업과 배치가 하나로 맞는 섹션이 없어 들어가지 않음`);
+							continue;
+						}
+						const name = `${screen}: 섹션 ${m.key}`;
+						auto.elements = {
+							...auto.elements,
+							[name]: {
+								selector: `[data-spotlight-id="${m.key.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`
+							}
+						};
+						plan.push({
+							screen: id,
+							from: screen,
+							entry: [{ press: 'DOWN', until: name, max: m.step + 2 }],
+							source: 'section',
+							edge: null,
+							note: `${screen}에서 ▼ ${m.step}번째에 닿는 섹션 (목업 배치 ${m.score.toFixed(2)}, 다른 섹션 ${m.second.toFixed(2)})`
+						});
+						planned.add(id);
+						console.log(
+							`    ${id}: ▼ ${m.step}번째 섹션 ${m.key} (배치 ${m.score.toFixed(2)} / ${m.second.toFixed(2)})`
+						);
+					}
+					ctx.registry = buildRegistry(auto);
 				}
 				extendPlan(graph, plan, planned, head);
 			}

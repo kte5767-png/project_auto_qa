@@ -15,6 +15,10 @@ SPEC="${QA_SPEC:-C:/Users/twin/Documents/project_auto_qa/spikes/p0-8-e2e/ux}"
 TC_SRC="${QA_TC:-$DL/TravelPlus_앱_TC_v2.0.3.xlsx}"
 TRUTH="${QA_TRUTH:-$DL/TravelPlus_앱_QA_결과보고서_v2.0.3.xlsx}"
 SEED="${QA_SEED:-$DL/profile-d.local.json}"
+# 목업 그림이 든 화면설계서 내보내기 (섹션 화면 찾기). 회사 자료라 out/ 아래에만 둔다. 없으면 그림 없이
+SPEC_IMAGES="${QA_SPEC_IMAGES:-out/ux-img}"
+IMG_ARGS=()
+[ -e "$SPEC_IMAGES" ] && IMG_ARGS=(--spec-images "$SPEC_IMAGES")
 # 비교 기준 (12-02 머지 시점의 좋은 실행, out/에만 있음)
 BASE_SEARCH_PROFILE="${QA_BASE_SEARCH_PROFILE:-out/auto-2026-12-01T23-13-31}"
 BASE_SEARCH_RUN="${QA_BASE_SEARCH_RUN:-out/tc-2026-12-01T23-15-07}"
@@ -25,7 +29,7 @@ mkdir -p out
 for CH in "$@"; do
   TC="$DL/TC_gen-$CH.xlsx"
   cp "$TC_SRC" "$TC"
-  npx tsx tc.ts "$TC" --auto --screen "$CH" --profile "$SEED" --spec "$SPEC" > "out/gen-auto-$CH.log" 2>&1
+  npx tsx tc.ts "$TC" --auto --screen "$CH" --profile "$SEED" --spec "$SPEC" "${IMG_ARGS[@]}" > "out/gen-auto-$CH.log" 2>&1
   P=out/$(grep -o "auto-20[0-9T-]*" "out/gen-auto-$CH.log" | tail -1)
   echo "## chapter $CH profile $P" >> out/generality.txt
   grep -E "^- 화면 [0-9]+개|^- 콜아웃 연결" "out/gen-auto-$CH.log" >> out/generality.txt
