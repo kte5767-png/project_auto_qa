@@ -112,7 +112,9 @@ export async function loadKeyMaps(paths: readonly string[], options: KeyMapOptio
 
 /**
  * 이미지 포함 화면설계서 내보내기 → 화면별 섹션 목업의 배치 서명 (그 화면 콜아웃 영역을 합친 곳을 목업 안에서 위아래 padPx 더해
- * 잘라, 화면 px 배율로). 그림이 없는 내보내기·화면은 빠진다. want: 볼 화면 번호
+ * 잘라, 화면 px 배율로). 그림이 없는 내보내기·화면은 빠진다. want: 볼 화면 번호.
+ * 같은 번호에 제목이 다른 화면이 둘 이상이면(한 번호 아래 섹션과 그 안쪽 페이지가 함께 있는 등) 어느 것을 찾는지 정할 수 없어 뺀다
+ * — 콜아웃·판정은 그중 한 화면 것을 쓰므로 다른 화면 모양으로 들어가면 틀린 판정이 된다
  */
 export async function sectionMockups(
 	paths: readonly string[],
@@ -127,9 +129,13 @@ export async function sectionMockups(
 		if (![...images.values()].some((img) => img !== null)) continue;
 		const frames = new Map<string, NormalizedFrame>();
 		for (const a of analyzeExport(raw)) if (a.kind === 'spec') frames.set(a.frame.id, a.frame);
-		for (const m of mergeSpecScreens([...frames.values()].map((fr) => extractSpecScreen(fr)))) {
+		const merged = mergeSpecScreens([...frames.values()].map((fr) => extractSpecScreen(fr)));
+		const twice = new Set(
+			merged.map((m) => m.screenId).filter((id, i, all) => id !== null && all.indexOf(id) !== i)
+		);
+		for (const m of merged) {
 			const id = m.screenId;
-			if (id === null || out.has(id) || !want(id)) continue;
+			if (id === null || out.has(id) || twice.has(id) || !want(id)) continue;
 			const part = m.parts.find((p) => p.mockup !== null && (images.get(p.frameId) ?? null) !== null);
 			const img = part === undefined ? null : (images.get(part.frameId) ?? null);
 			if (part === undefined || part.mockup === null || img === null) continue;
