@@ -667,4 +667,14 @@ describe('dropSharedLinks', () => {
 		});
 		expect(same.dropped).toEqual([]);
 	});
+
+	it('점수가 높아도 글자 근거가 다른 콜아웃보다 약하면(위치만 맞음) 남기지 않는다', () => {
+		const withText = (x: AppCalloutLink, text: number): AppCalloutLink =>
+			x.best === null ? x : { ...x, best: { ...x.best, text } };
+		const out = dropSharedLinks({
+			screenId: '8',
+			callouts: [withText(c('3', '모음', '.box', 0.33), 0.4), withText(c('7', '맨 위로', '.box', 0.46), 0)]
+		});
+		expect(out.dropped.sort()).toEqual(['3', '7']);
+	});
 });

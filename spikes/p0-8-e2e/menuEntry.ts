@@ -1,7 +1,7 @@
 import type { DomSnapshot } from '@auto-qa/focus';
 import { nodeTexts } from '@auto-qa/focus';
 import type { NavScreen } from '@auto-qa/planner';
-import { selectorFor } from '@auto-qa/planner';
+import { selectorFor, splitTitle } from '@auto-qa/planner';
 import type { TcCase } from '@auto-qa/tc';
 import type { AppProfile } from './profile';
 import type { ElementDef, EntryStep } from './scenario';
@@ -78,21 +78,37 @@ export function seedMenu(seed: AppProfile): string | null {
 /**
  * TC에 메뉴 문장이 없는 장: 시트 이름이 메뉴 항목 이름인 앱이 많다 ("My Luggage" 시트 = GNB "My Luggage").
  * 시트마다 그 장에서 가장 앞 번호 화면을 "씨앗 메뉴 -> 시트 이름"으로 들어가 본다 (앱에 그 항목이 없으면 진입이 실패할 뿐).
- * specScreens가 주어지면 화면설계서에 있는 화면 중에서 고른다 (메뉴는 장의 첫 화면 — TC가 그 화면을 직접 다루지 않아도)
+ * specScreens가 주어지면 화면설계서에 있는 화면 중에서 고른다 (메뉴는 장의 첫 화면 — TC가 그 화면을 직접 다루지 않아도).
+ * titles가 주어지고 장의 첫 화면 제목이 "바탕 - 상태"(로그아웃 시·없을 경우 같은 조건이 붙은 상태)인데 같은 바탕만 있는 제목의
+ * 화면이 장 안에 있으면 그 화면으로 간다 — 메뉴로 들어가면 조건 없는 기본 상태가 뜬다 (이동 지도의 가족 규칙과 같은 생각)
  */
 export function sheetMenuTargets(
 	cases: readonly TcCase[],
 	inChapter: (screen: string) => boolean,
 	menu: string,
-	specScreens: readonly string[] | null = null
+	specScreens: readonly string[] | null = null,
+	titles: ReadonlyMap<string, string | null> = new Map()
 ): TcMenuTarget[] {
 	const first = new Map<string, string>();
 	const order = (a: string, b: string): number => a.localeCompare(b, undefined, { numeric: true });
 	const inSpec = specScreens === null ? null : specScreens.filter(inChapter).sort(order);
+	const head = inSpec === null ? null : (inSpec[0] ?? null);
+	const squash = (t: string): string => t.replace(/\s+/g, '').toLowerCase();
+	const headTitle = head === null ? null : (titles.get(head) ?? null);
+	const headParts = headTitle === null ? null : splitTitle(headTitle);
+	const bare =
+		headParts === null || headParts.state === null || inSpec === null
+			? null
+			: (inSpec.find((id) => {
+					const t = titles.get(id) ?? null;
+					if (t === null) return false;
+					const p = splitTitle(t);
+					return p.state === null && squash(p.base) === squash(headParts.base);
+				}) ?? null);
 	for (const c of cases) {
 		const screen = c.specRef?.screenId;
 		if (screen == null || !inChapter(screen)) continue;
-		const pick = inSpec === null ? screen : (inSpec[0] ?? null);
+		const pick = inSpec === null ? screen : (bare ?? head);
 		if (pick === null) continue;
 		const cur = first.get(c.sheet);
 		if (cur === undefined || order(pick, cur) < 0) first.set(c.sheet, pick);

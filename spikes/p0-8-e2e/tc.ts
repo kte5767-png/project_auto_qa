@@ -2938,7 +2938,8 @@ async function autoMain(
 						cases,
 						inThis,
 						menu,
-						[...specNavs.keys()].filter((id) => (specNavs.get(id)?.callouts.length ?? 0) > 0)
+						[...specNavs.keys()].filter((id) => (specNavs.get(id)?.callouts.length ?? 0) > 0),
+						new Map([...specNavs].map(([id, n]) => [id, n.title]))
 					).filter((t) => !fromTc.some((x) => x.screen === t.screen));
 		for (const t of [...fromTc, ...fromSheet]) {
 			if (planned.has(t.screen)) continue;
