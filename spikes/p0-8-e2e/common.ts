@@ -9,7 +9,7 @@ import { TextInputError } from '@auto-qa/core';
 import type { Driver, RemoteKey } from '@auto-qa/core';
 import { analyzeExport, parseExport } from '@auto-qa/figma';
 import type { NormalizedFrame } from '@auto-qa/figma';
-import { observeTargets, takeFingerprint } from '@auto-qa/focus';
+import { observeTargets, readTextSignature, takeFingerprint } from '@auto-qa/focus';
 import type { Observation, ObserveTarget, ObservedTarget } from '@auto-qa/focus';
 import type { Check, CheckKind, CheckResult, Verdict } from '@auto-qa/judge';
 import {
@@ -357,23 +357,39 @@ async function typeEntry(
 	const submit = step.submit ?? false;
 	let value: string;
 	if (submit) markStateChange(session.driver);
-	// 확인 없이 넣기만 하면 앱이 글자에 맞춰 목록을 늦게 그리기도 한다(실시간 추천). 넣기 전 포커스 요소와 비교한다
-	const before = submit ? null : (await takeFingerprint(session.driver)).items.join('|');
+	// 앱은 글자에 맞춰 목록을 늦게 그리거나(실시간 추천) 확인 뒤 서버 응답을 받아 그린다("결과 없음" 안내).
+	// 넣기 전 화면(포커스 요소 + 보이는 글자)과 비교해 반응할 때까지 기다린다
+	const signature = async (): Promise<string> =>
+		`${(await takeFingerprint(session.driver)).items.join('|')}#${await readTextSignature(session.driver)}`;
+	// 화면이 바뀔 때까지(앱이 반응할 때까지) 기다리되 limitMs를 넘기지 않는다 (반응이 없는 입력란도 있음). 반응했으면 true
+	const awaitReaction = async (from: string, limitMs: number): Promise<boolean> => {
+		const end = Date.now() + limitMs;
+		let changed = (await signature()) !== from;
+		while (!changed && Date.now() < end) {
+			await new Promise((r) => setTimeout(r, session.timing.pollMs));
+			changed = (await signature()) !== from;
+		}
+		return changed;
+	};
+	const before = await signature();
 	try {
-		value = (await session.driver.typeText(resolved.value, { replace: step.replace ?? true, submit })).value;
+		if (submit) {
+			// 입력에 맞춰 검색어를 늦게 반영하는 앱(실시간 검색)은 넣자마자 확인을 보내면 반영 전 값으로 확인한다.
+			// 넣고 반응을(최대 timing.submitAfterTypingMs) 기다린 뒤 같은 글자로 확인을 보낸다
+			value = (await session.driver.typeText(resolved.value, { replace: step.replace ?? true, submit: false }))
+				.value;
+			await awaitReaction(before, session.timing.submitAfterTypingMs);
+			// 글자는 더 넣지 않고 확인만 보낸다 (같은 글자를 다시 넣으면 글자 수 상한에 잘린 값이 그대로라 "반영 안 됨"이 된다)
+			await session.driver.typeText('', { replace: false, submit: true, timeoutMs: session.timing.pollMs });
+		} else {
+			value = (await session.driver.typeText(resolved.value, { replace: step.replace ?? true, submit })).value;
+		}
 	} catch (error) {
 		if (error instanceof TextInputError) return error.message;
 		throw error;
 	}
-	if (before !== null) {
-		// 포커스 요소가 바뀔 때까지(앱이 반응할 때까지) 기다리되 timing.typingResponseMs를 넘기지 않는다 (반응이 없는 입력란도 있음)
-		const end = Date.now() + session.timing.typingResponseMs;
-		while (Date.now() < end && (await takeFingerprint(session.driver)).items.join('|') === before) {
-			await new Promise((r) => setTimeout(r, session.timing.pollMs));
-		}
-	}
+	const reacted = await awaitReaction(before, session.timing.typingResponseMs);
 	// 확인을 보냈거나 앱이 반응했으면(목록이 그려지는 중) 자리 잡을 때까지 기다린다
-	const reacted = before !== null && (await takeFingerprint(session.driver)).items.join('|') !== before;
 	const settled =
 		submit || reacted
 			? await session.settle(session.timing.readyTimeoutMs)

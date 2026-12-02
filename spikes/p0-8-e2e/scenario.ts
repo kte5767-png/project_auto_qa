@@ -81,6 +81,8 @@ export interface Timing {
 	 * (고정 대기 아님). 반응이 없는 입력란이면 이만큼 기다린 뒤 넘어간다
 	 */
 	typingResponseMs: number;
+	/** 확인(Enter)을 보내기 전, 넣은 글자에 앱이 반응하기를 기다리는 최대 시간 (ms). 반응하면 바로 보낸다 */
+	submitAfterTypingMs: number;
 	/** 처음 화면으로 되돌릴 때 누를 키 수 상한 (넘으면 앱을 다시 연다, D-039) */
 	maxResetKeys: number;
 	/** 포커스 없는 층(종료 토스트 등)이 사라지기를 기다리는 최대 시간 (ms) */
@@ -105,6 +107,7 @@ export const DEFAULT_TIMING: Timing = {
 	maxRevealKeys: 30,
 	revealStallKeys: 2,
 	typingResponseMs: 5000,
+	submitAfterTypingMs: 2000,
 	maxResetKeys: 12,
 	toastWaitMs: 4000,
 	transitionWaitMs: 8000,
