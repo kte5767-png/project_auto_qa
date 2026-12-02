@@ -279,6 +279,14 @@ export class Session {
 	 * 키 하나 + 안정화 대기. show = 사람이 볼 확인 키(headed에서 멈춤). 진입·길·홈 되돌리기 키는 멈추지 않는다
 	 */
 	async press(key: RemoteKey, show = true): Promise<{ obs: Observation; stable: boolean }> {
+		// 안전 규칙: 계정 상태를 바꾸는 버튼(로그아웃 등, NO_OK_WORDS)에서는 OK를 누르지 않는다 — 검수가 개발 서버 계정을 바꾸면 안 됨
+		if (key === 'OK') {
+			const before = await this.observe();
+			if (before.focus !== null && isNoOkText(before.focus.text)) {
+				console.log(`      [안전] "${before.focus.text.slice(0, 30)}"에서는 OK를 누르지 않음`);
+				return { obs: before, stable: true };
+			}
+		}
 		this.presses++;
 		if (key === 'OK') markStateChange(this.driver);
 		await this.driver.pressKey(key);
@@ -808,4 +816,18 @@ export function absenceSubject(text: string): string {
 		.replace(/(?:미노출|미제공|노출(?:되지|하지)\s*않\S*|제공(?:되지|하지)\s*않\S*)[\s\S]*$/, ' ')
 		.replace(/\s+/g, ' ')
 		.trim();
+}
+
+/** OK를 누르지 않을 버튼 글자 (계정·데이터 상태를 바꿈). 정규식 원문, 대소문자 무시 */
+export const NO_OK_WORDS = [
+	'log\\s*-?\\s*out',
+	'sign\\s*-?\\s*out',
+	'로그\\s*아웃',
+	'회원\\s*탈퇴',
+	'delete\\s+account'
+];
+
+/** 버튼 글자가 OK를 누르면 안 되는 것인가 (NO_OK_WORDS) */
+export function isNoOkText(text: string, words: readonly string[] = NO_OK_WORDS): boolean {
+	return words.some((w) => new RegExp(w, 'i').test(text));
 }
