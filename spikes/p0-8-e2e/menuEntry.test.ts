@@ -3,7 +3,7 @@ import type { DomNode, DomSnapshot } from '@auto-qa/focus';
 import type { NavScreen } from '@auto-qa/planner';
 import type { TcCase } from '@auto-qa/tc';
 import { describe, expect, it } from 'vitest';
-import { menuEntry, tabTarget, tcMenuTargets } from './menuEntry';
+import { menuEntry, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
 import type { AppProfile } from './profile';
 
 /** 합성 씨앗 (회사 자료 아님): 사이드 메뉴 → "Search" 항목 → OK로 들어가는 앱 */
@@ -172,5 +172,50 @@ describe('tabTarget', () => {
 			]
 		};
 		expect(tabTarget(n, s3)).toEqual({ no: '3', def: { selector: '.tab', textIncludes: 'Licence' } });
+	});
+});
+
+describe('메뉴 문장 고르기·시트 이름', () => {
+	const tc = (sheet: string, screen: string, action: string, row = 2): TcCase =>
+		({ sheet, specRef: { screenId: screen }, steps: [{ row, action, precondition: null }] }) as unknown as TcCase;
+
+	it('메뉴로 만들 수 없는 화살표 줄은 건너뛰고 다음 줄을 본다', () => {
+		const c = {
+			sheet: 'Bag',
+			specRef: { screenId: '9.5' },
+			steps: [
+				{ row: 3, action: '로그인 상태에서 “Bag” 진입 -> 우측 상단 Alarm 버튼 선택 시', precondition: null },
+				{ row: 4, action: 'SNB -> “Bag” 버튼 선택 시', precondition: null }
+			]
+		} as unknown as TcCase;
+		const out = tcMenuTargets(
+			[c],
+			() => true,
+			(m, i) => menuEntry(SEED, m, i) !== null
+		);
+		expect(out.map((t) => [t.menu, t.item, t.basis])).toEqual([
+			['SNB', 'Bag', 'TC Bag!4 "SNB -> “Bag” 버튼 선택 시"']
+		]);
+	});
+	it('씨앗 첫 화면 진입이 쓰는 메뉴', () => {
+		expect(seedMenu(SEED)).toBe('Side Menu');
+	});
+	it('시트마다 장에서 가장 앞 번호 화면을 시트 이름 항목으로', () => {
+		const out = sheetMenuTargets(
+			[tc('Bag', '9.10', 'x'), tc('Bag', '9.2', 'y'), tc('Other', '8.1', 'z')],
+			(s) => s.startsWith('9'),
+			'Side Menu'
+		);
+		expect(out).toEqual([
+			{ screen: '9.2', menu: 'Side Menu', item: 'Bag', basis: 'TC 시트 이름 "Bag"을 Side Menu 항목으로' }
+		]);
+	});
+	it('화면설계서 화면 목록을 주면 그 장의 가장 앞 화면(장의 첫 화면)으로', () => {
+		const out = sheetMenuTargets([tc('Bag', '9.7', 'x')], (s) => s === '9' || s.startsWith('9.'), 'Side Menu', [
+			'8.1',
+			'9',
+			'9.3'
+		]);
+		expect(out.map((x) => x.screen)).toEqual(['9']);
 	});
 });

@@ -29,26 +29,80 @@ export interface TcMenuTarget {
 
 const MENU_STEP = /^\s*([^\s>→-][^>→]*?)\s*(?:->|→|>)\s*(.+?)\s*(?:버튼|메뉴|탭)?\s*(?:을|를)?\s*(?:선택|진입|클릭)/;
 
-/** TC 단계의 조작·사전 조건에서 "메뉴 -> 항목 선택" (장 안의 화면만, 화면마다 처음 것) */
-export function tcMenuTargets(cases: readonly TcCase[], inChapter: (screen: string) => boolean): TcMenuTarget[] {
+/**
+ * TC 단계의 조작·사전 조건 줄에서 "메뉴 -> 항목 선택" (장 안의 화면만, 화면마다 만들 수 있는 첫 것).
+ * usable(메뉴, 항목): 그 메뉴로 진입을 만들 수 있는가 ("로그인 상태에서 … 진입 -> 우측 상단 … 버튼"처럼 메뉴가 아닌 줄은 건너뜀)
+ */
+export function tcMenuTargets(
+	cases: readonly TcCase[],
+	inChapter: (screen: string) => boolean,
+	usable: (menu: string, item: string) => boolean = () => true
+): TcMenuTarget[] {
 	const out: TcMenuTarget[] = [];
 	for (const c of cases) {
 		const screen = c.specRef?.screenId;
 		if (screen == null || !inChapter(screen) || out.some((t) => t.screen === screen)) continue;
-		for (const s of c.steps) {
-			const text = [s.precondition ?? '', s.action ?? ''].find((t) => MENU_STEP.test(t));
-			const m = text === undefined ? null : MENU_STEP.exec(text);
+		const lines = c.steps.flatMap((s) =>
+			[s.precondition ?? '', s.action ?? '']
+				.flatMap((t) => t.split(/\r?\n/))
+				.map((line) => ({ row: s.row, line }))
+		);
+		for (const { row, line } of lines) {
+			const m = MENU_STEP.exec(line);
 			if (m === null || m[1] === undefined || m[2] === undefined) continue;
-			out.push({
-				screen,
-				menu: m[1].trim(),
-				item: m[2].trim(),
-				basis: `TC ${c.sheet}!${s.row} "${(text ?? '').trim()}"`
-			});
+			const menu = m[1].trim();
+			const item = m[2].trim().replace(/^[“"']|[”"']$/g, '');
+			if (!usable(menu, item)) continue;
+			out.push({ screen, menu, item, basis: `TC ${c.sheet}!${row} "${line.trim()}"` });
 			break;
 		}
 	}
 	return out;
+}
+
+/** 씨앗 첫 화면 진입이 쓰는 메뉴 요소 이름 ("… 메뉴까지 → 메뉴 항목까지 → OK"의 메뉴). 그 꼴이 아니면 null */
+export function seedMenu(seed: AppProfile): string | null {
+	const first = Object.values(seed.screens).find((d) => d.from === undefined);
+	const steps = first?.entry ?? [];
+	for (let i = 0; i + 2 < steps.length; i++) {
+		const a = steps[i];
+		const b = steps[i + 1];
+		const ok = steps[i + 2];
+		if (a === undefined || b === undefined || ok === undefined) continue;
+		if (!('press' in a) || a.until === undefined || !('press' in b) || b.until === undefined) continue;
+		if ('press' in ok && ok.press === 'OK' && seed.elements?.[a.until] !== undefined) return a.until;
+	}
+	return null;
+}
+
+/**
+ * TC에 메뉴 문장이 없는 장: 시트 이름이 메뉴 항목 이름인 앱이 많다 ("My Luggage" 시트 = GNB "My Luggage").
+ * 시트마다 그 장에서 가장 앞 번호 화면을 "씨앗 메뉴 -> 시트 이름"으로 들어가 본다 (앱에 그 항목이 없으면 진입이 실패할 뿐).
+ * specScreens가 주어지면 화면설계서에 있는 화면 중에서 고른다 (메뉴는 장의 첫 화면 — TC가 그 화면을 직접 다루지 않아도)
+ */
+export function sheetMenuTargets(
+	cases: readonly TcCase[],
+	inChapter: (screen: string) => boolean,
+	menu: string,
+	specScreens: readonly string[] | null = null
+): TcMenuTarget[] {
+	const first = new Map<string, string>();
+	const order = (a: string, b: string): number => a.localeCompare(b, undefined, { numeric: true });
+	const inSpec = specScreens === null ? null : specScreens.filter(inChapter).sort(order);
+	for (const c of cases) {
+		const screen = c.specRef?.screenId;
+		if (screen == null || !inChapter(screen)) continue;
+		const pick = inSpec === null ? screen : (inSpec[0] ?? null);
+		if (pick === null) continue;
+		const cur = first.get(c.sheet);
+		if (cur === undefined || order(pick, cur) < 0) first.set(c.sheet, pick);
+	}
+	return [...first].map(([sheet, screen]) => ({
+		screen,
+		menu,
+		item: sheet,
+		basis: `TC 시트 이름 "${sheet}"을 ${menu} 항목으로`
+	}));
 }
 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();

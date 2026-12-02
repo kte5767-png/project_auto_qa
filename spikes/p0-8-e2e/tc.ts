@@ -173,7 +173,7 @@ import {
 	settleDetect
 } from './autoProfile';
 import type { AutoPlanItem } from './autoProfile';
-import { menuEntry, tabTarget, tcMenuTargets } from './menuEntry';
+import { menuEntry, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
 import { DEFAULT_TIMING, parseCalloutRef } from './scenario';
 import type { ElementDef, EntryStep, Timing } from './scenario';
 
@@ -2911,9 +2911,22 @@ async function autoMain(
 	const auto = seedOf(profile);
 	const planned = new Set(plan.map((p) => p.screen));
 	// 이동 지도로 이 장에 들어가는 화면이 없으면: TC "메뉴 -> 항목 선택"과 씨앗 메뉴 경로로 진입을 만든다 (menuEntry.ts)
-	if (!plan.some((p) => inChapter(p.screen, values.screen))) {
+	{
+		// 이 장 화면 중 이동 지도로 못 가는 것: TC "메뉴 -> 항목 선택"(만들 수 있는 줄), 없으면 시트 이름을 씨앗 메뉴 항목으로
 		const head = plan.length;
-		for (const t of tcMenuTargets(cases, (id) => inChapter(id, values.screen))) {
+		const inThis = (id: string): boolean => inChapter(id, values.screen);
+		const fromTc = tcMenuTargets(cases, inThis, (m, i) => menuEntry(profile, m, i) !== null);
+		const menu = seedMenu(profile);
+		const fromSheet =
+			menu === null
+				? []
+				: sheetMenuTargets(
+						cases,
+						inThis,
+						menu,
+						[...specNavs.keys()].filter((id) => (specNavs.get(id)?.callouts.length ?? 0) > 0)
+					).filter((t) => !fromTc.some((x) => x.screen === t.screen));
+		for (const t of [...fromTc, ...fromSheet]) {
 			if (planned.has(t.screen)) continue;
 			const made = menuEntry(profile, t.menu, t.item);
 			if (made === null) {
