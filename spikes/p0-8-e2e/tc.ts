@@ -2865,12 +2865,33 @@ async function linkMain(
 
 /**
  * 메뉴 화면을 ▼로 내려가며 단계마다 포커스가 든 섹션(focusedSection)을 캡처해 배치 서명을 만든다. 포커스가 revealStallKeys번
- * 안 움직이면(목록 끝) 멈춘다. 캡처는 드라이버 화면(브라우저·TV)이라 그림 px ↔ 화면 px 배율을 맞춘다
+ * 안 움직이면(목록 끝) 멈춘다. 캡처는 드라이버 화면(브라우저·TV)이라 그림 px ↔ 화면 px 배율을 맞춘다.
+ * 메뉴 항목에서 OK해도 포커스가 메뉴(GNB 등 씨앗 공통 요소)에 남는 앱이 있어, 그러면 먼저 메뉴에서 화면 가운데 쪽 방향키로 나온다 (그 키는 섹션 화면 진입 앞에도 넣는다)
  */
-async function scanSections(runner: Runner, driver: Driver, screen: string, timing: Timing): Promise<SectionStep[]> {
+async function scanSections(
+	runner: Runner,
+	driver: Driver,
+	screen: string,
+	timing: Timing,
+	menu: string | null
+): Promise<{ steps: SectionStep[]; leave: RemoteKey[] }> {
+	const leave: RemoteKey[] = [];
 	const opened = await runner.open(screen, [], true);
-	if (opened !== null) return [];
+	if (opened !== null) return { steps: [], leave };
 	const o = DEFAULT_AUTO_OPTIONS;
+	if (menu !== null) {
+		const first = await takeDomSnapshot(driver, {});
+		for (let k = 0; k < timing.maxReturnKeys; k++) {
+			const m = target(await runner.session.observe(), menu);
+			if (m === undefined || !m.hasFocus || m.rect === null) break;
+			const [mx, my, mw, mh] = m.rect;
+			const cx = (mx + mw / 2) / first.viewport.width;
+			const cy = (my + mh / 2) / first.viewport.height;
+			const away: RemoteKey = cx < 0.3 ? 'RIGHT' : cx > 0.7 ? 'LEFT' : cy < 0.3 ? 'DOWN' : 'UP';
+			await runner.session.press(away, false);
+			leave.push(away);
+		}
+	}
 	const steps: SectionStep[] = [];
 	let last = '';
 	let stall = 0;
@@ -2901,7 +2922,7 @@ async function scanSections(runner: Runner, driver: Driver, screen: string, timi
 			sig: layoutSignature(png, { x: x * k, y: y * k, width: (right - x) * k, height: (bottom - y) * k }, 1 / k)
 		});
 	}
-	return steps;
+	return { steps, leave };
 }
 
 /**
@@ -3329,7 +3350,7 @@ async function autoMain(
 						!graph.edges.some((e) => e.to === id)
 				);
 				if (leftover.length > 0 && driver !== undefined) {
-					const steps = await scanSections(runner, driver, screen, ctx.timing);
+					const { steps, leave } = await scanSections(runner, driver, screen, ctx.timing, seedMenu(profile));
 					const matched = matchSections(
 						new Map(leftover.map((id) => [id, sectionSigs.get(id) as LayoutSignature])),
 						steps
@@ -3353,7 +3374,10 @@ async function autoMain(
 						plan.push({
 							screen: id,
 							from: screen,
-							entry: [{ press: 'DOWN', until: name, max: m.step + 2 }],
+							entry: [
+								...leave.map((k): EntryStep => ({ press: k })),
+								{ press: 'DOWN', until: name, max: m.step + 2 }
+							],
 							source: 'section',
 							edge: null,
 							note: `${screen}에서 ▼ ${m.step}번째에 닿는 섹션 (목업 배치 ${m.score.toFixed(2)}, 다른 섹션 ${m.second.toFixed(2)})`
