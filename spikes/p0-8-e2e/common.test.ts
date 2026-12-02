@@ -1,6 +1,6 @@
 import type { Observation, ObservedTarget } from '@auto-qa/focus';
 import { describe, expect, it } from 'vitest';
-import { absenceSubject, focusedCallout, itemByText, labelControl } from './common';
+import { absenceSubject, focusedCallout, isNoOkText, itemByText, labelControl } from './common';
 
 /** 합성 관찰 (회사 자료 아님): 카테고리 목록과 결과 목록 */
 function list(name: string, items: string[], focusItem = -1): ObservedTarget {
@@ -118,5 +118,15 @@ describe('labelControl', () => {
 		expect(labelControl([700, 220, 270, 120], [1500, 400, 80, 40], 1920)).toBe(false);
 		expect(labelControl([700, 220, 270, 120], [100, 260, 80, 40], 1920)).toBe(false);
 		expect(labelControl([0, 220, 100, 120], [1500, 260, 80, 40], 1920)).toBe(false);
+	});
+});
+
+describe('isNoOkText (안전 규칙)', () => {
+	it('로그아웃·회원 탈퇴 같은 버튼 글자에서는 OK를 누르지 않는다', () => {
+		expect(isNoOkText('Logout')).toBe(true);
+		expect(isNoOkText('Sign Out')).toBe(true);
+		expect(isNoOkText('로그아웃 하시겠습니까?')).toBe(true);
+		expect(isNoOkText('Watch Now')).toBe(false);
+		expect(isNoOkText('Login')).toBe(false);
 	});
 });

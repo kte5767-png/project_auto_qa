@@ -182,7 +182,7 @@ import {
 } from './autoProfile';
 import type { AutoPlanItem, SectionStep } from './autoProfile';
 import { decodePng } from './png';
-import { menuEntry, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
+import { menuEntry, menuItemById, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
 import { DEFAULT_TIMING, parseCalloutRef } from './scenario';
 import type { ElementDef, EntryStep, Timing } from './scenario';
 
@@ -2907,30 +2907,35 @@ async function scanSections(
 		}
 		stall = 0;
 		last = now;
-		const snap = await takeDomSnapshot(driver, {});
-		const sec = focusedSection(snap, o);
-		if (sec === null) continue;
-		const x = Math.max(0, sec.rect.x);
-		const y = Math.max(0, sec.rect.y - o.sectionPadPx);
-		const right = Math.min(snap.viewport.width, sec.rect.x + sec.rect.width);
-		const bottom = Math.min(snap.viewport.height, sec.rect.y + sec.rect.height + o.sectionPadPx);
-		if (right - x < 20 || bottom - y < 20) continue;
-		// 사진이 늦게 뜨거나 넘어가는 중이면 서명이 달라진다: 연달아 두 번 같은 배치가 나올 때까지 찍는다 (안정화 대기, 상한 있음)
-		let sig: LayoutSignature | null = null;
-		for (let shot = 0; shot < timing.maxSectionShots; shot++) {
+		// 화면이 스크롤되는 중이거나 사진이 늦게 뜨면 섹션 위치·배치가 달라진다: 섹션 위치와 배치 서명이 연달아 두 번 같을 때까지
+		// 다시 읽고 찍는다 (안정화 대기, 상한 maxSectionShots)
+		let got: { key: string; rect: string; sig: LayoutSignature } | null = null;
+		let settled = false;
+		for (let shot = 0; shot < timing.maxSectionShots && !settled; shot++) {
 			if (shot > 0) await sleep(timing.pollMs);
+			const snap = await takeDomSnapshot(driver, {});
+			const sec = focusedSection(snap, o);
+			if (sec === null) break;
+			const x = Math.max(0, sec.rect.x);
+			const y = Math.max(0, sec.rect.y - o.sectionPadPx);
+			const right = Math.min(snap.viewport.width, sec.rect.x + sec.rect.width);
+			const bottom = Math.min(snap.viewport.height, sec.rect.y + sec.rect.height + o.sectionPadPx);
+			if (right - x < 20 || bottom - y < 20) break;
 			const png = decodePng(await driver.screenshot());
 			const k = png.width / snap.viewport.width;
-			const now = layoutSignature(
+			const sig = layoutSignature(
 				png,
 				{ x: x * k, y: y * k, width: (right - x) * k, height: (bottom - y) * k },
 				1 / k
 			);
-			const same = sig !== null && sameLayout(sig, now);
-			sig = now;
-			if (same) break;
+			const rect = [x, y, right, bottom].map(Math.round).join(',');
+			settled = got !== null && got.key === sec.spotlightId && got.rect === rect && sameLayout(got.sig, sig);
+			got = { key: sec.spotlightId, rect, sig };
 		}
-		if (sig !== null) steps.push({ step: i, key: sec.spotlightId, sig });
+		if (got === null) continue;
+		steps.push({ step: i, key: got.key, sig: got.sig });
+		const top = got.sig.groups.slice(0, 2).map((g) => `${Math.round(g.w)}x${Math.round(g.h)}×${g.n}`);
+		console.log(`      ▼${i} ${got.key} [${got.rect}] ${top.join(' ')}${settled ? '' : ' (자리 안 잡힘)'}`);
 	}
 	return { steps, leave };
 }
@@ -3201,7 +3206,23 @@ async function autoMain(
 			(auto.screens[screen] as ScreenDef).entry = known(screen, entry);
 			console.log(`  ${screen} ${nav.title ?? ''} ← ${from ?? '(첫 화면)'} [${source}] ${note}`);
 			const trail: Trail[] = [];
-			const error = await runner.open(screen, trail, true);
+			let error = await runner.open(screen, trail, true);
+			// 메뉴 항목 글자로 못 갔으면(로그인하면 계정 항목이 사용자 이름이 되는 등): 메뉴 요소 중 id 낱말에 항목 이름이 든 것 하나로
+			if (error !== null && item.source === 'menu' && runner.app !== null) {
+				const now = await takeDomSnapshot(runner.app.driver, {});
+				for (const st of entry) {
+					if (!('press' in st) || st.until === undefined) continue;
+					const def = auto.elements?.[st.until];
+					if (def?.textIncludes === undefined) continue;
+					const byId = menuItemById(now, def.selector, def.textIncludes);
+					if (byId === null) continue;
+					auto.elements = { ...auto.elements, [st.until]: byId };
+					ctx.registry = buildRegistry(auto);
+					note += ` (메뉴 항목 글자가 화면에 없어 id 낱말로 고름: ${byId.selector})`;
+					console.log(`    메뉴 항목 글자로 못 감 → id 낱말로 다시: ${byId.selector}`);
+					error = await runner.open(screen, trail, true);
+				}
+			}
 			const driver = runner.app?.driver;
 			if (error !== null || driver === undefined) {
 				errors.push(`${screen}: ${error ?? '앱이 열려 있지 않음'}`);

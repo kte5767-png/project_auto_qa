@@ -1,7 +1,7 @@
 import type { DomSnapshot } from '@auto-qa/focus';
 import { nodeTexts } from '@auto-qa/focus';
 import type { NavScreen } from '@auto-qa/planner';
-import { selectorFor, splitTitle } from '@auto-qa/planner';
+import { matchSelector, selectorFor, splitTitle } from '@auto-qa/planner';
 import type { TcCase } from '@auto-qa/tc';
 import type { AppProfile } from './profile';
 import type { ElementDef, EntryStep } from './scenario';
@@ -184,4 +184,38 @@ export function tabTarget(nav: NavScreen, snapshot: DomSnapshot): { no: string; 
 		};
 	}
 	return null;
+}
+
+/**
+ * 메뉴 항목 글자가 화면에 없을 때(로그인하면 계정 항목이 사용자 이름으로 바뀌는 등): 메뉴 선택자에 맞는 요소 중 글자에 항목 이름이
+ * 든 것이 있으면 null (글자로 찾으면 됨). 없으면 spotlight id(없으면 id)의 낱말에 항목 이름 낱말(minWord자 이상)이 든 요소가
+ * 하나뿐일 때 그 요소만 가리키는 선택자. 못 정하면 null
+ */
+export function menuItemById(
+	snapshot: DomSnapshot,
+	menuSelector: string,
+	item: string,
+	minWord = 3
+): ElementDef | null {
+	const hits = matchSelector(snapshot, menuSelector);
+	if (hits === null || hits.length === 0) return null;
+	const want = item.replace(/\s+/g, ' ').trim().toLowerCase();
+	const byText = hits.some((i) => nodeTexts(snapshot, i, 3).some((t) => t.toLowerCase().includes(want)));
+	if (byText) return null;
+	const words = want.split(/[^a-z0-9가-힣]+/).filter((w) => w.length >= minWord);
+	if (words.length === 0) return null;
+	const found = hits.filter((i) => {
+		const n = snapshot.nodes[i];
+		const id = (n?.spotlightId ?? n?.id ?? '').toLowerCase();
+		const tokens = id.split(/[^a-z0-9가-힣]+/).filter((t) => t !== '');
+		return words.some((w) => tokens.includes(w));
+	});
+	const [only] = found;
+	if (found.length !== 1 || only === undefined) return null;
+	const n = snapshot.nodes[only];
+	if (n?.spotlightId != null) {
+		const id = n.spotlightId.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+		return { selector: `[data-spotlight-id="${id}"]` };
+	}
+	return n?.id == null ? null : { selector: `#${n.id}` };
 }

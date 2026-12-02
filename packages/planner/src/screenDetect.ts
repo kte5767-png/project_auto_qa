@@ -9,11 +9,12 @@ interface Compound {
 	tag: string | null;
 	ids: string[];
 	classes: string[];
-	attrs: { name: string; value: string }[];
+	/** op: '' 같음, '^' 시작, '$' 끝, '*' 포함 */
+	attrs: { name: string; value: string; op: string }[];
 }
 
 const IDENT = '-?[A-Za-z_][A-Za-z0-9_-]*';
-const TOKEN = new RegExp(`^(?:(${IDENT})|#(${IDENT})|\\.(${IDENT})|\\[([a-z-]+)="((?:[^"\\\\]|\\\\.)*)"\\])`);
+const TOKEN = new RegExp(`^(?:(${IDENT})|#(${IDENT})|\\.(${IDENT})|\\[([a-z-]+)([\\^$*]?)="((?:[^"\\\\]|\\\\.)*)"\\])`);
 
 function parseCompound(text: string): Compound | null {
 	const c: Compound = { tag: null, ids: [], classes: [], attrs: [] };
@@ -27,7 +28,8 @@ function parseCompound(text: string): Compound | null {
 			c.tag = m[1].toLowerCase();
 		} else if (m[2] !== undefined) c.ids.push(m[2]);
 		else if (m[3] !== undefined) c.classes.push(m[3]);
-		else if (m[4] !== undefined) c.attrs.push({ name: m[4], value: (m[5] ?? '').replace(/\\(.)/g, '$1') });
+		else if (m[4] !== undefined)
+			c.attrs.push({ name: m[4], op: m[5] ?? '', value: (m[6] ?? '').replace(/\\(.)/g, '$1') });
 		rest = rest.slice(m[0].length);
 		first = false;
 	}
@@ -47,7 +49,14 @@ function matchesCompound(n: DomNode, c: Compound): boolean {
 	if (c.tag !== null && n.tag !== c.tag) return false;
 	if (!c.ids.every((id) => n.id === id)) return false;
 	if (!c.classes.every((k) => n.classes.includes(k))) return false;
-	return c.attrs.every((a) => attrOf(n, a.name) === a.value);
+	return c.attrs.every((a) => {
+		const v = attrOf(n, a.name);
+		if (v === null) return false;
+		if (a.op === '^') return v.startsWith(a.value);
+		if (a.op === '$') return v.endsWith(a.value);
+		if (a.op === '*') return v.includes(a.value);
+		return v === a.value;
+	});
 }
 
 /** 선택자를 조각(공백으로 이은 자손)으로. 자동 연결이 내는 단순 문법만 안다. 모르면 null */

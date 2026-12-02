@@ -10,7 +10,16 @@ export interface TextOptions {
 	ignoreCase: boolean;
 	/** 끝의 마침표 차이 무시 (기본: 구분) */
 	ignoreTrailingPeriod: boolean;
+	/**
+	 * 정해진 문구가 없을 때, 가장 비슷한 화면 글자의 유사도(편집 거리)가 이보다 낮으면 Fail 대신 확인 필요.
+	 * 비슷한 글자조차 없으면 문구가 틀린 것인지, 다른 요소·상태(조건이 안 맞음, CMS가 바꾸는 제목)를 보고 있는 것인지 코드로
+	 * 가를 수 없다. 기본 MIN_TEXT_SIMILARITY
+	 */
+	minSimilarity?: number;
 }
+
+/** 문구가 다를 때 Fail로 볼 최소 유사도 ("X" ↔ "X 틀림" 같은 작은 차이는 Fail, 전혀 다른 글자는 확인 필요) */
+export const MIN_TEXT_SIMILARITY = 0.4;
 
 export const DEFAULT_TEXT_OPTIONS: TextOptions = { ignoreCase: false, ignoreTrailingPeriod: false };
 
@@ -62,6 +71,12 @@ export function checkExactText(
 	if (got.includes(want)) return { verdict: 'pass', explanation: `${where} 문구 일치: "${expected}"` };
 	if (got.length === 0) return { verdict: 'fail', explanation: `${where}에 문구가 없음 (기대: "${expected}")` };
 	const closest = [...got].sort((a, b) => similarity(want, b) - similarity(want, a))[0] ?? '';
+	if (similarity(want, closest) < (options.minSimilarity ?? MIN_TEXT_SIMILARITY)) {
+		return {
+			verdict: 'needs-review',
+			explanation: `${where}에 기대 문구와 비슷한 글자가 없음: 기대 "${expected}" / 가장 가까운 "${closest}" — 다른 요소·상태(조건, 바뀌는 콘텐츠)일 수 있어 사람 확인`
+		};
+	}
 	return { verdict: 'fail', explanation: `${where} 문구가 다름: 기대 "${expected}" / 실제 "${closest}"` };
 }
 
