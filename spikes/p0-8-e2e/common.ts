@@ -15,6 +15,7 @@ import type { Check, CheckKind, CheckResult, Verdict } from '@auto-qa/judge';
 import {
 	buildKeyMap,
 	graphScreenFromSpec,
+	layoutSignature,
 	describeEffect,
 	expectAfterKey,
 	expectedItemIndex,
@@ -25,9 +26,17 @@ import {
 	resolveAbsentCondition,
 	resolveTextValue
 } from '@auto-qa/planner';
-import type { GraphScreen, KeyAction, KeyMapOptions, NavScreen } from '@auto-qa/planner';
+import type {
+	GraphScreen,
+	KeyAction,
+	KeyMapOptions,
+	LayoutOptions,
+	LayoutSignature,
+	NavScreen
+} from '@auto-qa/planner';
 import { extractSpecScreen, mergeSpecScreens } from '@auto-qa/spec';
 import type { MergedSpecScreen, SpecKey, SpecScreen } from '@auto-qa/spec';
+import { decodePng } from './png';
 import { parseCalloutRef } from './scenario';
 import type { ElementDef, EntryStep, Timing } from './scenario';
 
@@ -99,6 +108,54 @@ export async function loadKeyMaps(paths: readonly string[], options: KeyMapOptio
 	const maps = new Map<string, KeyAction[]>();
 	for (const [id, screen] of await loadNavScreens(paths)) maps.set(id, buildKeyMap(screen, options));
 	return maps;
+}
+
+/**
+ * 이미지 포함 화면설계서 내보내기 → 화면별 섹션 목업의 배치 서명 (그 화면 콜아웃 영역을 합친 곳을 목업 안에서 위아래 padPx 더해
+ * 잘라, 화면 px 배율로). 그림이 없는 내보내기·화면은 빠진다. want: 볼 화면 번호
+ */
+export async function sectionMockups(
+	paths: readonly string[],
+	want: (screen: string) => boolean,
+	padPx: number,
+	options?: LayoutOptions
+): Promise<Map<string, LayoutSignature>> {
+	const out = new Map<string, LayoutSignature>();
+	for (const f of paths) {
+		const raw = parseExport(JSON.parse(await readFile(f, 'utf8')));
+		const images = new Map(raw.frames.map((fr) => [fr.node.id, fr.image]));
+		if (![...images.values()].some((img) => img !== null)) continue;
+		const frames = new Map<string, NormalizedFrame>();
+		for (const a of analyzeExport(raw)) if (a.kind === 'spec') frames.set(a.frame.id, a.frame);
+		for (const m of mergeSpecScreens([...frames.values()].map((fr) => extractSpecScreen(fr)))) {
+			const id = m.screenId;
+			if (id === null || out.has(id) || !want(id)) continue;
+			const part = m.parts.find((p) => p.mockup !== null && (images.get(p.frameId) ?? null) !== null);
+			const img = part === undefined ? null : (images.get(part.frameId) ?? null);
+			if (part === undefined || part.mockup === null || img === null) continue;
+			const mk = part.mockup;
+			const rects = part.callouts
+				.map((c) => c.target?.specRect)
+				.filter((r): r is NonNullable<typeof r> => r != null);
+			if (rects.length === 0) continue;
+			const pad = padPx / mk.scale;
+			const x1 = Math.max(mk.rect.x, Math.min(...rects.map((r) => r.x)) - pad);
+			const y1 = Math.max(mk.rect.y, Math.min(...rects.map((r) => r.y)) - pad);
+			const x2 = Math.min(mk.rect.x + mk.rect.width, Math.max(...rects.map((r) => r.x + r.width)) + pad);
+			const y2 = Math.min(mk.rect.y + mk.rect.height, Math.max(...rects.map((r) => r.y + r.height)) + pad);
+			const s = img.scale;
+			out.set(
+				id,
+				layoutSignature(
+					decodePng(Buffer.from(img.data, 'base64')),
+					{ x: x1 * s, y: y1 * s, width: (x2 - x1) * s, height: (y2 - y1) * s },
+					mk.scale / s,
+					options
+				)
+			);
+		}
+	}
+	return out;
 }
 
 // ── 실행 ────────────────────────────────────────────────

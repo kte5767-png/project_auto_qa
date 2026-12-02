@@ -6,12 +6,22 @@
  */
 import { isAncestorNode } from '@auto-qa/focus';
 import type { DomSnapshot } from '@auto-qa/focus';
-import { DEFAULT_APP_LINK_OPTIONS, chooseDetect, chooseSelector, matchSelector } from '@auto-qa/planner';
+import {
+	DEFAULT_APP_LINK_OPTIONS,
+	DEFAULT_LAYOUT_OPTIONS,
+	chooseDetect,
+	chooseSelector,
+	layoutSimilarity,
+	matchSelector,
+	pickUnique
+} from '@auto-qa/planner';
 import type {
 	AppCalloutLink,
 	AppScreenLink,
 	DetectChoice,
 	GraphScreen,
+	LayoutOptions,
+	LayoutSignature,
 	ScreenEdge,
 	ScreenGraph
 } from '@auto-qa/planner';
@@ -34,6 +44,15 @@ export interface AutoOptions {
 	queryKey: string;
 	/** 화면 표시 후보로 볼 포커스 묶음의 최소 넓이 (화면 비율) */
 	panelAreaRatio: number;
+	/** 섹션 화면 찾기: 목업 ↔ 앱 섹션 배치 서명 유사도가 이 이상이어야 그 섹션으로 본다 */
+	sectionMinScore: number;
+	/** 섹션 화면 찾기: 1위가 다른 섹션(또는 같은 앱 섹션을 맞춘 다른 화면)보다 이만큼 높아야 고른다 */
+	sectionMargin: number;
+	/** 섹션으로 볼 묶음: 화면 폭에 대한 최소 너비 비율, 화면 높이에 대한 최대 높이 비율 (넘으면 목록 전체) */
+	sectionMinWidthRatio: number;
+	sectionMaxHeightRatio: number;
+	/** 섹션 캡처·목업을 자를 때 위아래로 더 넣는 여백 (화면 px) */
+	sectionPadPx: number;
 }
 
 export const DEFAULT_AUTO_OPTIONS: AutoOptions = {
@@ -43,7 +62,12 @@ export const DEFAULT_AUTO_OPTIONS: AutoOptions = {
 	typingWords: '입력\\s*(?:중|시)?\\s*$|입력\\s*중',
 	charLimitPattern: '최대[^\\d\\n]{0,20}?(\\d+)\\s*(?:자|글자|characters?|chars?)',
 	queryKey: 'query',
-	panelAreaRatio: 0.3
+	panelAreaRatio: 0.3,
+	sectionMinScore: 0.6,
+	sectionMargin: 0.2,
+	sectionMinWidthRatio: 0.5,
+	sectionMaxHeightRatio: 0.9,
+	sectionPadPx: 20
 };
 
 /**
@@ -184,9 +208,10 @@ export interface AutoPlanItem {
 	entry: EntryStep[];
 	/**
 	 * auto: 이동 지도로 만든 진입, seed: 사람이 준 진입 (첫 화면, 또는 이동 지도로 못 가는 화면),
-	 * menu: TC "메뉴 -> 항목 선택"과 씨앗 메뉴 경로로 만든 진입, tab: 메뉴 화면에서 자기 콜아웃 ①로 (menuEntry.ts)
+	 * menu: TC "메뉴 -> 항목 선택"과 씨앗 메뉴 경로로 만든 진입, tab: 메뉴 화면에서 자기 콜아웃 ①로 (menuEntry.ts),
+	 * section: 메뉴 화면에서 ▼로 내려가 목업 배치가 맞는 섹션까지 (matchSections)
 	 */
-	source: 'auto' | 'seed' | 'menu' | 'tab';
+	source: 'auto' | 'seed' | 'menu' | 'tab' | 'section';
 	edge: ScreenEdge | null;
 	note: string;
 }
@@ -432,4 +457,65 @@ export function previousPage(profile: AppProfile, screen: string): string | null
 		cur = def.from ?? null;
 	}
 	return null;
+}
+
+/**
+ * 지금 포커스가 든 섹션 (홈처럼 세로로 섹션이 쌓인 메뉴 화면을 ▼로 내려갈 때): 포커스 요소에서 위로 가며
+ * - rect: 화면 폭의 sectionMinWidthRatio 이상이고 높이가 화면의 sectionMaxHeightRatio 미만인 가장 가까운 조상 (캡처를 자를 곳)
+ * - spotlightId: 높이가 그 미만인 spotlight 묶음 중 가장 바깥 것 (진입의 "여기까지 누르기" 목표. 목록 전체는 빼므로
+ *   그 섹션에 들어가야만 포커스가 그 안에 든다)
+ * 포커스가 없거나 둘 중 하나라도 못 찾으면 null
+ */
+export function focusedSection(
+	snap: DomSnapshot,
+	options: AutoOptions = DEFAULT_AUTO_OPTIONS
+): { spotlightId: string; rect: { x: number; y: number; width: number; height: number } } | null {
+	const focused = snap.nodes.find((n) => n.focused);
+	if (focused === undefined) return null;
+	const maxH = snap.viewport.height * options.sectionMaxHeightRatio;
+	const minW = snap.viewport.width * options.sectionMinWidthRatio;
+	let rect: { x: number; y: number; width: number; height: number } | null = null;
+	let spotlightId: string | null = null;
+	for (let p = focused.i; p >= 0; p = snap.nodes[p]?.parent ?? -1) {
+		const n = snap.nodes[p];
+		if (n === undefined || n.rect.height >= maxH) break;
+		if (rect === null && p !== focused.i && n.rect.width >= minW) rect = n.rect;
+		if (n.spotlightId !== null) spotlightId = n.spotlightId;
+	}
+	return rect === null || spotlightId === null ? null : { spotlightId, rect };
+}
+
+/** 메뉴 화면에서 ▼를 누른 단계 하나: 포커스가 든 섹션 묶음(key = spotlight id)과 그 캡처의 배치 서명 */
+export interface SectionStep {
+	step: number;
+	key: string;
+	sig: LayoutSignature;
+}
+
+/**
+ * 섹션 화면(그 장에서 들어오는 선이 없는 화면) ↔ ▼ 단계: 화면마다 목업 서명과 가장 닮은 앱 섹션을 고르되, 점수가 sectionMinScore 이상이고
+ * 다른 앱 섹션보다 sectionMargin 이상 높을 때만 (같은 앱 섹션이 여러 단계에 걸치면 가장 높은 것). 같은 앱 섹션을 여러 화면이 고르면
+ * 그 섹션의 최고 점수보다 sectionMargin 넘게 낮은 화면은 뺀다 (같은 모양 화면이 둘이면 둘 다 남는다 — 같은 종류 섹션).
+ * 고른 화면 → 그 섹션에 처음 들어간 단계·key·점수
+ */
+export function matchSections(
+	mockups: ReadonlyMap<string, LayoutSignature>,
+	steps: readonly SectionStep[],
+	options: AutoOptions = DEFAULT_AUTO_OPTIONS,
+	layout: LayoutOptions = DEFAULT_LAYOUT_OPTIONS
+): Map<string, { step: number; key: string; score: number; second: number }> {
+	const picked = new Map<string, { step: number; key: string; score: number; second: number }>();
+	for (const [screen, sig] of mockups) {
+		const scored = steps.map((s) => ({ item: s, key: s.key, score: layoutSimilarity(sig, s.sig, layout) }));
+		const p = pickUnique(scored, options.sectionMinScore, options.sectionMargin);
+		if (p === null) continue;
+		const first = steps.find((s) => s.key === p.item.key)?.step ?? p.item.step;
+		picked.set(screen, { step: first, key: p.item.key, score: p.score, second: p.second });
+	}
+	const bestOf = new Map<string, number>();
+	for (const v of picked.values()) bestOf.set(v.key, Math.max(bestOf.get(v.key) ?? 0, v.score));
+	for (const [screen, v] of [...picked]) {
+		if ((bestOf.get(v.key) ?? 0) - v.score > options.sectionMargin) picked.delete(screen);
+	}
+	return picked;
 }

@@ -22,13 +22,16 @@ import {
 	limitPlan,
 	planAutoEntries,
 	rerouteEntry,
+	focusedSection,
+	matchSections,
 	sameView,
 	screenNamesFrom,
 	seedOf,
 	seedQuery,
 	settleDetect
 } from './autoProfile';
-import type { AutoPlanItem } from './autoProfile';
+import type { AutoPlanItem, SectionStep } from './autoProfile';
+import type { LayoutSignature } from '@auto-qa/planner';
 import type { AppProfile } from './profile';
 
 const r = (x: number, y: number, width: number, height: number): Rect => ({ x, y, width, height });
@@ -428,5 +431,77 @@ describe('rerouteEntry (앞 화면에 못 들어가면 다른 길)', () => {
 		const used = { ...at, tried: new Set(['3.7.6', '5.2', '5.1.1']), failed: new Set(['3.7.6', '5.8']) };
 		expect(rerouteEntry('5.3.1', graph, used)).toBeNull();
 		expect(rerouteEntry('5.3.1', graph, { ...at, planned: new Set(['3.7.6']) })).toBeNull();
+	});
+});
+
+describe('섹션 화면 찾기 (focusedSection·matchSections)', () => {
+	// 목록 전체(화면 높이) > 섹션 묶음(spotlight) > 항목(spotlight, 포커스)
+	const page = snap([
+		{ parent: -1, spotlightId: 'page', rect: r(0, 0, 1920, 1080) },
+		{ parent: 0, spotlightId: 'shelf-7', rect: r(0, 120, 1920, 400) },
+		{ parent: 1, rect: r(80, 140, 1800, 360) },
+		{ parent: 2, spotlightId: 'shelf-7_item_0', focusable: true, focused: true, rect: r(80, 160, 400, 230) }
+	]);
+	it('포커스에서 위로: 캡처는 화면 폭 절반 이상·화면 높이 미만의 가장 가까운 조상, 목표는 그 높이 안의 가장 바깥 spotlight 묶음', () => {
+		expect(focusedSection(page)).toEqual({ spotlightId: 'shelf-7', rect: r(80, 140, 1800, 360) });
+		// 섹션 묶음이 따로 없으면(큰 배너 버튼) 포커스 요소 자신이 목표
+		const banner = snap([
+			{ parent: -1, spotlightId: 'page', rect: r(0, 0, 1920, 1080) },
+			{ parent: 0, rect: r(100, 100, 1700, 460) },
+			{ parent: 1, spotlightId: 'banner-3', focusable: true, focused: true, rect: r(140, 480, 330, 72) }
+		]);
+		expect(focusedSection(banner)).toEqual({ spotlightId: 'banner-3', rect: r(100, 100, 1700, 460) });
+		expect(focusedSection(snap([{ parent: -1, rect: r(0, 0, 1920, 1080) }]))).toBeNull();
+	});
+
+	const sig = (w: number, h: number, n: number): LayoutSignature => ({
+		width: 1920,
+		height: 400,
+		boxes: [],
+		groups: [{ w, h, n }]
+	});
+	const steps: SectionStep[] = [
+		{ step: 1, key: 'wide', sig: sig(1700, 280, 1) },
+		{ step: 2, key: 'land', sig: sig(400, 230, 4) },
+		{ step: 3, key: 'land', sig: sig(400, 230, 4) },
+		{ step: 4, key: 'tall', sig: sig(400, 600, 4) },
+		{ step: 5, key: 'land2', sig: sig(400, 230, 4) }
+	];
+	it('목업과 닮은 앱 섹션이 하나로 가려질 때만, 그 섹션에 처음 들어간 단계로', () => {
+		const m = matchSections(
+			new Map([
+				['9.1', sig(1680, 276, 1)],
+				['9.2', sig(410, 610, 3)],
+				// 같은 모양 섹션이 둘(land·land2) → 고르지 않음
+				['9.3', sig(410, 235, 3)],
+				['9.4', sig(100, 100, 2)]
+			]),
+			steps
+		);
+		expect([...m.keys()].sort()).toEqual(['9.1', '9.2']);
+		expect(m.get('9.2')).toMatchObject({ step: 4, key: 'tall', score: 1 });
+	});
+	it('같은 앱 섹션을 고른 화면 중 그 섹션 최고 점수보다 많이 낮은 화면은 뺀다', () => {
+		const two: LayoutSignature = {
+			width: 1920,
+			height: 400,
+			boxes: [],
+			groups: [
+				{ w: 1700, h: 280, n: 1 },
+				{ w: 300, h: 170, n: 4 }
+			]
+		};
+		const m = matchSections(
+			new Map([
+				['9.1', sig(1680, 276, 1)],
+				['9.5', two]
+			]),
+			[
+				{ step: 1, key: 'wide', sig: two },
+				{ step: 2, key: 'tall', sig: sig(400, 600, 4) }
+			]
+		);
+		// 9.5는 1.0, 9.1은 배너만 맞아 0.7 → 같은 섹션의 최고 점수보다 margin 넘게 낮아 뺌
+		expect([...m.keys()]).toEqual(['9.5']);
 	});
 });
