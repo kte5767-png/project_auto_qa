@@ -21,6 +21,7 @@ import {
 	inChapter,
 	limitPlan,
 	planAutoEntries,
+	rerouteEntry,
 	sameView,
 	screenNamesFrom,
 	seedOf,
@@ -389,5 +390,43 @@ describe('preferNew', () => {
 	it('애매하지 않거나, 새 후보가 점수 차이 밖이면 그대로 (null)', () => {
 		expect(preferNew(link(cand(0, [0], 0.455), [cand(3, [3], 0.454)], false), fam, base)).toBeNull();
 		expect(preferNew(link(cand(0, [0], 0.6), [cand(3, [3], 0.3)]), fam, base)).toBeNull();
+	});
+});
+
+describe('rerouteEntry (앞 화면에 못 들어가면 다른 길)', () => {
+	const edge = (from: string, to: string, derived = false): ScreenEdge => ({
+		from,
+		callout: '3',
+		text: '',
+		action: 'select',
+		typed: false,
+		derived,
+		to,
+		condition: derived ? '상태' : null,
+		how: 'number',
+		name: null
+	});
+	const graph = {
+		screens: [],
+		edges: [edge('3.7.6', '5.3.1'), edge('5.8', '5.3.1', true), edge('5.1.1', '5.3.1'), edge('5.2', '5.3.1')],
+		unresolved: [],
+		references: []
+	};
+	const at = {
+		planned: new Set(['3.7.6', '5.1.1', '5.2', '5.8']),
+		entered: new Set(['5.2']),
+		failed: new Set(['3.7.6']),
+		tried: new Set(['3.7.6'])
+	};
+
+	it('계획에 있고 실패하지 않은 앞 화면 중 이미 들어간 것, 가족 조건이 아닌 선을 먼저', () => {
+		expect(rerouteEntry('5.3.1', graph, at)).toMatchObject({ screen: '5.3.1', from: '5.2', source: 'auto' });
+		const notYet = rerouteEntry('5.3.1', graph, { ...at, entered: new Set<string>() });
+		expect(notYet?.from).toBe('5.1.1');
+	});
+	it('써 본 앞 화면·실패한 앞 화면·계획에 없는 앞 화면은 쓰지 않고, 남은 길이 없으면 null', () => {
+		const used = { ...at, tried: new Set(['3.7.6', '5.2', '5.1.1']), failed: new Set(['3.7.6', '5.8']) };
+		expect(rerouteEntry('5.3.1', graph, used)).toBeNull();
+		expect(rerouteEntry('5.3.1', graph, { ...at, planned: new Set(['3.7.6']) })).toBeNull();
 	});
 });

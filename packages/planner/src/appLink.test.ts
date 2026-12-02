@@ -1,7 +1,15 @@
 import type { Rect } from '@auto-qa/core';
 import type { DomNode, DomSnapshot } from '@auto-qa/focus';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_APP_LINK_OPTIONS, linkScreenToApp, sameBox, selectorFor, siblingGroups } from './appLink';
+import {
+	DEFAULT_APP_LINK_OPTIONS,
+	dropSharedLinks,
+	linkScreenToApp,
+	sameBox,
+	selectorFor,
+	siblingGroups
+} from './appLink';
+import type { AppCalloutLink } from './appLink';
 import type { NavCallout, NavScreen } from './keymap';
 
 /** 합성 앱 화면 요소 목록 (문서 순서). parent는 앞에 나온 요소 순번 */
@@ -608,5 +616,55 @@ describe('항목이 하나뿐인 포커스 묶음, 데이터가 든 이름', () 
 			selector: '[data-spotlight-id="search-recent-searches"]',
 			stable: true
 		});
+	});
+});
+
+describe('dropSharedLinks', () => {
+	const c = (no: string, name: string, selector: string | null, score: number): AppCalloutLink => ({
+		no,
+		name,
+		best:
+			selector === null
+				? null
+				: {
+						node: 1,
+						nodes: [1],
+						score,
+						text: 0,
+						overlap: 0,
+						near: 1,
+						focus: null,
+						texts: [],
+						rect: r(0, 0, 10, 10)
+					},
+		sameBox: [],
+		selector: selector === null ? null : { node: 1, count: 1, selector, unique: true, stable: true },
+		ambiguous: false,
+		alternatives: [],
+		reason: '점수'
+	});
+
+	it('서로 다른 콜아웃이 같은 요소에 같은 근거로 이어지면 모두 고르지 않는다', () => {
+		const { link, dropped } = dropSharedLinks({
+			screenId: '8',
+			callouts: [c('1', '제목', '.title', 0.8), c('2', '부제', '.sub', 0.75), c('4', '지도', '.sub', 0.75)]
+		});
+		expect(dropped).toEqual(['2', '4']);
+		expect(link.callouts.map((x) => x.selector?.selector ?? null)).toEqual(['.title', null, null]);
+		expect(link.callouts[1]?.reason).toContain('같은 요소');
+	});
+
+	it('점수가 margin 이상 높은 하나는 남기고, 이름이 같은 콜아웃끼리는 그대로', () => {
+		const kept = dropSharedLinks({
+			screenId: '8',
+			callouts: [c('1', '목록', '.list', 0.9), c('2', '카드', '.list', 0.6), c('3', '없음', null, 0)]
+		});
+		expect(kept.dropped).toEqual(['2']);
+		expect(kept.link.callouts[0]?.selector?.selector).toBe('.list');
+		const same = dropSharedLinks({
+			screenId: '8',
+			callouts: [c('1', '추천 키워드', '.kw', 0.7), c('5', '추천 키워드', '.kw', 0.7)]
+		});
+		expect(same.dropped).toEqual([]);
 	});
 });

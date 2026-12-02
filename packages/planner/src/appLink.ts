@@ -829,3 +829,58 @@ export function selectorFor(
 	const first = parts[0];
 	return first === undefined ? null : make(first.css, [first], false);
 }
+
+/**
+ * 한 화면의 서로 다른 콜아웃이 같은 앱 요소(같은 선택자)에 이어졌으면 그중 하나만 맞을 수 있다. 점수가 나머지보다
+ * margin 이상 높은 하나만 남기고, 가려지지 않으면 모두 고르지 않는다 (같은 근거로 두 콜아웃을 한 요소에 이은 것은 애매함 —
+ * 틀린 요소로 판정하지 않게 대응 없음으로 둔다). 이름이 같은 콜아웃끼리(같은 요소를 부르는 것)는 그대로 둔다.
+ * dropped: 고르지 않게 된 콜아웃 번호
+ */
+export function dropSharedLinks(
+	link: AppScreenLink,
+	margin: number = DEFAULT_APP_LINK_OPTIONS.ambiguityMargin
+): { link: AppScreenLink; dropped: string[] } {
+	const key = (c: AppCalloutLink): string | null =>
+		c.selector === null ? null : `${c.selector.selector}|${c.selector.items ?? ''}`;
+	const groups = new Map<string, AppCalloutLink[]>();
+	for (const c of link.callouts) {
+		const k = key(c);
+		if (k !== null) groups.set(k, [...(groups.get(k) ?? []), c]);
+	}
+	const clean = (n: string | null): string => (n ?? '').replace(/\s+/g, '').toLowerCase();
+	const drop = new Map<string, string>();
+	for (const group of groups.values()) {
+		if (group.length < 2 || new Set(group.map((c) => clean(c.name))).size === 1) continue;
+		const ranked = [...group].sort((a, b) => (b.best?.score ?? 0) - (a.best?.score ?? 0));
+		const [top, second] = ranked;
+		const keep =
+			top !== undefined && second !== undefined && (top.best?.score ?? 0) - (second.best?.score ?? 0) >= margin
+				? top
+				: null;
+		for (const c of group) {
+			if (c === keep) continue;
+			const others = group.filter((x) => x !== c).map((x) => x.no);
+			drop.set(c.no, others.join(','));
+		}
+	}
+	if (drop.size === 0) return { link, dropped: [] };
+	return {
+		link: {
+			...link,
+			callouts: link.callouts.map((c) => {
+				const others = drop.get(c.no);
+				if (others === undefined) return c;
+				return {
+					...c,
+					best: null,
+					sameBox: [],
+					selector: null,
+					ambiguous: true,
+					alternatives: c.best === null ? c.alternatives : [c.best, ...c.alternatives],
+					reason: `${c.reason}, 다른 콜아웃(${others})과 같은 요소에 이어져 고르지 않음`
+				};
+			})
+		},
+		dropped: [...drop.keys()]
+	};
+}

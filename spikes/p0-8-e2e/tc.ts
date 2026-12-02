@@ -69,6 +69,7 @@ import {
 	DEFAULT_ROUTE_OPTIONS,
 	buildKeyMap,
 	borrowSameName,
+	dropSharedLinks,
 	buildScreenGraph,
 	containedNameScore,
 	linkScreenToApp,
@@ -166,6 +167,7 @@ import {
 	inputCallout,
 	limitPlan,
 	planAutoEntries,
+	rerouteEntry,
 	sameView,
 	seedOf,
 	screenNamesFrom,
@@ -2341,8 +2343,20 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 					);
 					continue;
 				}
-				const ok = newlyShown(wantScreen);
 				const basis = byWords === null ? '' : ` — "${byWords.subject}"를 ${wantScreen} 화면 TC가 씀`;
+				// 도착 화면의 표시(detect)를 정하지 못했으면 그 화면인지 코드로 알 수 없다 → Fail이 아니라 사람 확인
+				if (ctx.profile.screens[wantScreen]?.detect === PENDING_DETECT) {
+					results.push(
+						res(
+							clause,
+							check,
+							'needs-review',
+							`OK 후 ${wantScreen} 화면인지 알 수 없음 — 그 화면 표시를 자동 프로필이 정하지 못함 (포커스 ${focusText(after)})${basis}`
+						)
+					);
+					continue;
+				}
+				const ok = newlyShown(wantScreen);
 				const what =
 					(kind === 'presence'
 						? `${wantScreen} 화면(${ctx.profile.screens[wantScreen]?.names?.[0] ?? ''}) 나타남`
@@ -2973,6 +2987,10 @@ async function autoMain(
 	const done: { item: AutoPlanItem; source: string; note: string }[] = [];
 	const errors: string[] = [];
 	const revealed: string[] = [];
+	// 진입을 해 본 화면 (links에 없으면 못 들어간 것)과 화면마다 써 본 앞 화면 (다른 길 찾기)
+	const shared: string[] = [];
+	const processed = new Set<string>();
+	const triedFrom = new Map<string, Set<string>>();
 	const focusables = runner.reset.fingerprint.focusables;
 	const use = (screen: string, def: ScreenDef): void => {
 		auto.screens[screen] = def;
@@ -2984,6 +3002,24 @@ async function autoMain(
 	try {
 		for (const item of plan) {
 			const { screen } = item;
+			// 앞 화면에 들어가지 못했으면 이 화면으로 오는 다른 선으로 다시 (계획 끝에 붙임, rerouteEntry)
+			if (item.source === 'auto' && item.from !== null && processed.has(item.from) && !links.has(item.from)) {
+				const tried = triedFrom.get(screen) ?? new Set<string>();
+				tried.add(item.from);
+				triedFrom.set(screen, tried);
+				const alt = rerouteEntry(screen, graph, {
+					planned,
+					entered: new Set(links.keys()),
+					failed: new Set([...processed].filter((id) => !links.has(id))),
+					tried
+				});
+				if (alt !== null) {
+					plan.push({ ...alt, note: `${alt.note} (앞 화면 ${item.from}에 못 들어가 다른 길)` });
+					console.log(`  ${screen}: 앞 화면 ${item.from}에 못 들어가 ${alt.from ?? ''}에서 다시`);
+					continue;
+				}
+			}
+			processed.add(screen);
 			const nav = specNavs.get(screen);
 			const given = profile.screens[screen];
 			if (nav === undefined || nav.callouts.length === 0) {
@@ -3184,6 +3220,14 @@ async function autoMain(
 				const again2 = await runner.open(screen, [], true);
 				if (again2 !== null) break;
 			}
+			// 서로 다른 콜아웃이 같은 요소에 이어졌으면 가려지는 하나만 남긴다 (@auto-qa/planner dropSharedLinks)
+			const sharedDrop = dropSharedLinks(link);
+			if (sharedDrop.dropped.length > 0) {
+				link.callouts = sharedDrop.link.callouts;
+				const marks = sharedDrop.dropped.map(calloutMark).join(' ');
+				shared.push(`- ${screen} ${marks}: 같은 요소에 이어져 고르지 않음`);
+				console.log(`    ${marks}: 다른 콜아웃과 같은 요소에 이어져 고르지 않음`);
+			}
 			links.set(screen, link);
 			snaps.set(screen, snap);
 			if (item.source === 'menu') {
@@ -3276,6 +3320,7 @@ async function autoMain(
 		...(invalid.length === 0 ? [] : ['', '## 프로필 형식 오류', '', ...invalid.map((e) => `- ${e}`)]),
 		...(errors.length === 0 ? [] : ['', '## 못 들어간 화면', '', ...errors.map((e) => `- ${e}`)]),
 		...(revealed.length === 0 ? [] : ['', '## 화면을 움직여 다시 찾은 콜아웃', '', ...revealed]),
+		...(shared.length === 0 ? [] : ['', '## 다른 콜아웃과 같은 요소라 고르지 않은 콜아웃', '', ...shared]),
 		'',
 		...linkReportText(rows, [])
 	];
