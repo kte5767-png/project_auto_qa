@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Dashboard } from './pages/Dashboard';
+import { History } from './pages/History';
 import { LiveRun } from './pages/LiveRun';
 import { NewRun } from './pages/NewRun';
 import { Result } from './pages/Result';
 import { useLiveStream } from './useLiveStream';
 
-export type Route = { page: 'home' } | { page: 'new' } | { page: 'live' } | { page: 'result'; id: string | null };
+export type Route =
+	{ page: 'home' } | { page: 'new' } | { page: 'live' } | { page: 'result'; id: string | null } | { page: 'history' };
 
 function parse(hash: string): Route {
 	const [, page, id] = hash.replace(/^#/, '').split('/');
 	if (page === 'new') return { page: 'new' };
 	if (page === 'live') return { page: 'live' };
 	if (page === 'result') return { page: 'result', id: id ?? null };
+	if (page === 'history') return { page: 'history' };
 	return { page: 'home' };
 }
 
@@ -53,6 +56,7 @@ export function App() {
 					{tab('new', '#/new', '새 검수')}
 					{tab('live', '#/live', '검수 중')}
 					{tab('result', '#/result', '결과')}
+					{tab('history', '#/history', '이력')}
 				</nav>
 				<span className="who">로컬 PC · 로컬 LLM만 사용</span>
 			</header>
@@ -60,6 +64,7 @@ export function App() {
 			{route.page === 'new' && <NewRun running={running} />}
 			{route.page === 'live' && <LiveRun stream={stream} />}
 			{route.page === 'result' && <Result id={route.id} />}
+			{route.page === 'history' && <History />}
 			<footer className="foot">
 				<span>
 					<b>TVLens QA</b>AI 기반 TV 앱 UX 시나리오·TC 자동 검수

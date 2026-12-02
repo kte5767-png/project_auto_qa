@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { KEY_LABEL, api, counts, duration, finalStatus, labelOf, runMs, when } from '../api';
-import type { Run, Step, StepStatus } from '../api';
+import { KEY_LABEL, STATUS_LABEL, api, counts, duration, finalStatus, labelOf, runMs, when } from '../api';
+import type { Run, Step, StepHistoryEntry, StepStatus } from '../api';
 import { go } from '../App';
 import { reviewGuide } from '../review';
 import type { ReviewGuide } from '../review';
@@ -88,6 +88,17 @@ export function Result({ id }: { id: string | null }) {
 						<b style={{ color: 'var(--navy)' }}>{run.tc}</b> · {when(run.startedAt)} · 소요{' '}
 						{duration(runMs(run))} · 브라우저 · {run.url}
 					</p>
+					{run.storedIn !== undefined && run.storedIn !== null && (
+						<p className="small" style={{ margin: '6px 0 0' }}>
+							<span className="chip pass">DB 저장</span>{' '}
+							<span className="muted">
+								{run.storedIn}에서 읽은 결과 ·{' '}
+								<a href="#/history" style={{ color: 'var(--blue)' }}>
+									이력에서 지난 실행과 비교
+								</a>
+							</span>
+						</p>
+					)}
 				</div>
 				<div className="actions">
 					<a className="btn" href="#/new">
@@ -315,6 +326,7 @@ export function Result({ id }: { id: string | null }) {
 									<div className="small muted">판정 근거: {step.basis}</div>
 								</div>
 								{step.status === 'needs-review' && <Guide g={reviewGuide(step)} runId={run.id} />}
+								<PastVerdicts stepKey={step.key} runId={run.id} />
 								<div className="card" style={{ marginTop: 14 }}>
 									<b style={{ color: 'var(--navy)' }}>리모컨 입력 경로</b>
 									<div className="keys" style={{ marginTop: 10 }}>
@@ -383,6 +395,39 @@ function Guide({ g, runId }: { g: ReviewGuide; runId: string }) {
 					))}
 				</div>
 			)}
+		</div>
+	);
+}
+
+/** 이 단계(시트!행)의 지난 판정 (결과·이력 DB). DB가 없거나 지난 실행이 없으면 보이지 않는다 */
+function PastVerdicts({ stepKey, runId }: { stepKey: string; runId: string }) {
+	const [rows, setRows] = useState<StepHistoryEntry[]>([]);
+	useEffect(() => {
+		setRows([]);
+		api.stepHistory(stepKey, 12)
+			.then(setRows)
+			.catch(() => setRows([]));
+	}, [stepKey]);
+	const past = rows.filter((r) => r.runId !== runId);
+	if (past.length === 0) return null;
+	return (
+		<div className="card" style={{ marginTop: 14 }}>
+			<b style={{ color: 'var(--navy)' }}>이 단계의 지난 판정</b>
+			<span className="small muted"> · 결과·이력 DB, 최근부터</span>
+			<div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+				{past.map((r) => (
+					<a
+						key={r.runId}
+						href={`#/result/${r.runId}`}
+						title={`${when(r.startedAt)} · ${r.tcFile}${r.explanation === '' ? '' : ` · ${r.explanation}`}`}
+						style={{ textDecoration: 'none' }}
+					>
+						<span className={`chip ${r.status}`}>
+							{when(r.startedAt).slice(5)} {STATUS_LABEL[r.status]}
+						</span>
+					</a>
+				))}
+			</div>
 		</div>
 	);
 }

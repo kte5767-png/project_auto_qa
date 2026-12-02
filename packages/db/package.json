@@ -1,0 +1,23 @@
+{
+	"name": "@auto-qa/db",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"description": "결과·이력 저장 (PostgreSQL, D-007·D-016): 실행·단계 판정을 저장하고 이력(실행별 추이, 단계별 판정 변화, 직전 실행 대비 바뀐 단계)을 읽는다",
+	"exports": {
+		".": "./src/index.ts",
+		"./testing": "./src/testing.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit -p tsconfig.json",
+		"cli": "tsx src/cli.ts"
+	},
+	"dependencies": {
+		"@electric-sql/pglite": "^0.6.1",
+		"pg": "^8.23.1"
+	},
+	"devDependencies": {
+		"@types/pg": "^8.23.1",
+		"tsx": "^4.23.15"
+	}
+}

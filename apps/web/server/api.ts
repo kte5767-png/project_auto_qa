@@ -7,6 +7,8 @@ import { basename, extname, join, resolve } from 'node:path';
 import JSZip from 'jszip';
 import type { Plugin } from 'vite';
 import type { Run } from '../src/api';
+import { DbLink } from './db';
+import { runFromRecord } from './dbRuns';
 import { CAPTURE_DIR, reportCaptures, reportHtml } from './report';
 import { LogBuffer, markStopped, pickRunId, runIdAt, sseFrame } from './stream';
 
@@ -14,6 +16,8 @@ import { LogBuffer, markStopped, pickRunId, runIdAt, sseFrame } from './stream';
  * 로컬 API (Vite 개발 서버 안): TC 실행 스크립트(spikes/p0-8-e2e/tc.ts)를 띄우고, 그 실행이 남긴 파일
  * (progress.json·result.json·단계 캡처·실시간 화면)을 화면에 건넨다. 외부 서비스로 아무것도 보내지 않는다.
  * 검수 중 화면은 /api/stream(SSE)으로 진행·로그·실시간 화면이 바뀌는 즉시 받는다.
+ * 결과·이력은 PostgreSQL(@auto-qa/db, .env의 DATABASE_URL)에 저장한다: 검수를 시작하면 '실행 중', 끝나면 단계별 판정 전체.
+ * 명령줄로 돌린 실행 폴더도 목록·이력을 볼 때 맞춰 넣는다. 끝난 실행의 결과 화면은 DB에서 읽는다 (캡처 그림은 실행 폴더 파일).
  */
 const ROOT = resolve(import.meta.dirname, '../../..');
 const SPIKE = join(ROOT, 'spikes/p0-8-e2e');
@@ -56,6 +60,14 @@ export interface RunRequest {
 }
 
 let live: Live | null = null;
+
+/** 저장소 루트의 .env (DATABASE_URL 등). 이미 있는 환경 변수가 이긴다 */
+const ENV_FILE = join(ROOT, '.env');
+if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
+const db = new DbLink(ROOT, OUT);
+
+/** 지금 이 서버가 실행 중인 검수 (DB 맞추기에서 빼고, 끝날 때 따로 저장) */
+const runningId = (): string | null => (live !== null && live.exitCode === null ? live.runId : null);
 
 function send(res: ServerResponse, status: number, body: unknown): void {
 	res.statusCode = status;
@@ -300,6 +312,14 @@ function startRun(args: RunRequest): Live {
 	};
 	child.stdout?.on('data', push);
 	child.stderr?.on('data', push);
+	void db.started({
+		id: runId,
+		tcFile: basename(args.tc),
+		tcPath: args.tc,
+		url: args.url.trim(),
+		target: args.device === true ? 'device' : 'browser',
+		startedAt: state.startedAt
+	});
 	child.on('close', (code) => {
 		const rest = state.log.end();
 		if (rest.length > 0) broadcast('log', { lines: rest, seq: state.log.seq });
@@ -310,6 +330,11 @@ function startRun(args: RunRequest): Live {
 			const progress = await readJson<Record<string, unknown>>(path);
 			const fixed = progress === null ? null : markStopped(progress, state.exitCode ?? -1);
 			if (fixed !== null) await writeFile(path, `${JSON.stringify(fixed)}\n`).catch(() => undefined);
+			await db.saveRunDir(runId, {
+				source: 'web',
+				exitCode: state.exitCode,
+				target: args.device === true ? 'device' : 'browser'
+			});
 			broadcast('live', liveState());
 			await tick();
 		})();
@@ -325,6 +350,8 @@ export function autoQaApi(): Plugin {
 			process.once('exit', () => {
 				if (live !== null && live.exitCode === null) killTree(live.child);
 			});
+			// 켤 때 DB 연결·표 만들기, 그동안 쌓인 실행 폴더를 맞춰 넣는다 (DB가 없으면 아무것도 하지 않음)
+			void db.sync(null, true);
 			server.middlewares.use(async (req, res, next) => {
 				const url = new URL(req.url ?? '/', 'http://localhost');
 				if (!url.pathname.startsWith('/api/')) {
@@ -368,6 +395,29 @@ export function autoQaApi(): Plugin {
 						}
 						return;
 					}
+					if (req.method === 'GET' && parts[0] === 'db') {
+						send(res, 200, await db.status());
+						return;
+					}
+					if (req.method === 'GET' && parts[0] === 'history') {
+						// 이력 (DB에서 읽음). DB가 없으면 빈 목록
+						await db.sync(runningId());
+						const limit = Number(url.searchParams.get('limit') ?? '50');
+						if (parts[1] === 'runs') {
+							send(res, 200, await db.use((s) => s.listRuns({ limit }), []));
+							return;
+						}
+						if (parts[1] === 'step') {
+							const key = url.searchParams.get('key') ?? '';
+							send(res, 200, await db.use((s) => s.stepHistory(key, limit), []));
+							return;
+						}
+						if (parts[1] === 'changes') {
+							const id = url.searchParams.get('run') ?? '';
+							send(res, 200, await db.use((s) => s.compareWithPrevious(id), []));
+							return;
+						}
+					}
 					if (req.method === 'GET' && parts[0] === 'live') {
 						send(res, 200, { ...(liveState() as object), log: live?.log.lines ?? [] });
 						return;
@@ -409,7 +459,20 @@ export function autoQaApi(): Plugin {
 					const dir = runDir(parts[1] ?? '');
 					if (parts[0] === 'runs' && dir !== null) {
 						if (req.method === 'GET' && parts.length === 2) {
-							const info = await runInfo(basename(dir));
+							const id = basename(dir);
+							const file = (await runInfo(id)) as Run | null;
+							// 끝난 실행은 DB에 저장된 결과를 보여 준다 (실행 중이거나 DB에 없으면 파일)
+							const stored =
+								file !== null && !file.finished
+									? null
+									: await db.use(async (s) => {
+											if (file !== null) await db.sync(runningId());
+											return s.getRun(id);
+										}, null);
+							const info =
+								stored !== null && stored.status !== 'running'
+									? { ...runFromRecord(stored), storedIn: db.where }
+									: file;
 							if (info === null) send(res, 404, { error: '없는 실행' });
 							else
 								send(res, 200, {

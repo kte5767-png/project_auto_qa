@@ -30,6 +30,8 @@ export interface Step {
 	trail: TrailItem[];
 	screenshot: string | null;
 	ms: number;
+	/** 조작 전후 화면 이름 → 파일 */
+	shots?: Record<string, string>;
 }
 
 export interface Planned {
@@ -64,6 +66,70 @@ export interface Run {
 	/** 중지·오류로 단계 도중에 끝남 */
 	stopped?: boolean;
 	exitCode?: number;
+	/** 결과를 읽어 온 DB 위치 (DB에 저장된 끝난 실행일 때) */
+	storedIn?: string | null;
+}
+
+// ── 결과·이력 DB (PostgreSQL) ──────────────────────────
+
+export interface DbStatus {
+	enabled: boolean;
+	connected: boolean;
+	kind: 'postgres' | 'pglite' | null;
+	where: string | null;
+	version: string | null;
+	error: string | null;
+	runs: number;
+	steps: number;
+	lastAt: string | null;
+}
+
+export interface TruthScore {
+	file: string | null;
+	labelled: number;
+	decided: number;
+	agree: number;
+	falsePass: string[];
+	falseFail: string[];
+}
+
+export interface RunSummary {
+	id: string;
+	tcFile: string;
+	url: string;
+	target: 'browser' | 'device';
+	source: 'web' | 'cli';
+	status: 'running' | 'done' | 'stopped';
+	startedAt: string;
+	finishedAt: string | null;
+	planned: number;
+	counts: Record<StepStatus, number>;
+	durationMs: number;
+	sheets: string[];
+	layers: Record<string, number>;
+	score: TruthScore | null;
+}
+
+export interface StepHistoryEntry {
+	runId: string;
+	startedAt: string;
+	tcFile: string;
+	target: 'browser' | 'device';
+	status: StepStatus;
+	layer: string | null;
+	explanation: string;
+}
+
+export interface StepChange {
+	key: string;
+	screen: string;
+	callout: string | null;
+	title: string | null;
+	after: StepStatus;
+	before: StepStatus | null;
+	previousRunId: string | null;
+	previousAt: string | null;
+	previousTcFile: string | null;
 }
 
 export interface Settings {
@@ -115,7 +181,15 @@ export const api = {
 		),
 	fileUrl: (id: string, name: string) => `/api/runs/${id}/file/${encodeURIComponent(name)}`,
 	tcUrl: (id: string) => `/api/runs/${id}/tc`,
-	reportUrl: (id: string) => `/api/runs/${id}/report`
+	reportUrl: (id: string) => `/api/runs/${id}/report`,
+	db: () => fetch('/api/db').then((r) => json<DbStatus>(r)),
+	historyRuns: (limit = 50) => fetch(`/api/history/runs?limit=${limit}`).then((r) => json<RunSummary[]>(r)),
+	stepHistory: (key: string, limit = 30) =>
+		fetch(`/api/history/step?key=${encodeURIComponent(key)}&limit=${limit}`).then((r) =>
+			json<StepHistoryEntry[]>(r)
+		),
+	changes: (runId: string) =>
+		fetch(`/api/history/changes?run=${encodeURIComponent(runId)}`).then((r) => json<StepChange[]>(r))
 };
 
 export const STATUS_LABEL: Record<StepStatus | 'waiting' | 'running', string> = {

@@ -32,7 +32,10 @@
 		"figma:build": "pnpm --filter @auto-qa/figma-plugin build",
 		"check": "pnpm lint && pnpm format && pnpm typecheck && pnpm test",
 		"db:up": "docker compose up -d",
-		"db:down": "docker compose down"
+		"db:down": "docker compose down",
+		"db:migrate": "pnpm --filter @auto-qa/db cli migrate",
+		"db:status": "pnpm --filter @auto-qa/db cli status",
+		"db:import": "pnpm --filter @auto-qa/db cli import"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

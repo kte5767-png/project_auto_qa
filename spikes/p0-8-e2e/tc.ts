@@ -3653,6 +3653,7 @@ async function main(): Promise<void> {
 			tc: basename(tcPath),
 			tcPath,
 			url,
+			target: values.device ? 'device' : 'browser',
 			startedAt,
 			planned,
 			steps
@@ -3728,10 +3729,30 @@ async function main(): Promise<void> {
 		console.log(layerText(steps).join('\n'));
 		live.phase('리포트 쓰는 중');
 		await writeFile(join(out, 'report.md'), report(profile, url, basename(tcPath), steps, sc, det));
-		await writeFile(
-			join(out, 'result.json'),
-			`${JSON.stringify({ format: RESULT_FORMAT, version: 1, tc: basename(tcPath), url, steps }, null, '\t')}\n`
-		);
+		// 결과·이력 DB(@auto-qa/db)가 이 파일을 읽어 저장한다: 대상·시각·단계별 막힌 곳 층·사람 판정 비교도 함께
+		const saved = {
+			format: RESULT_FORMAT,
+			version: 1,
+			tc: basename(tcPath),
+			tcPath,
+			url,
+			target: values.device ? 'device' : 'browser',
+			startedAt,
+			finishedAt: new Date().toISOString(),
+			steps: steps.map((s) => ({ ...s, layer: layerOf(s) })),
+			score:
+				sc === null || values.truth === undefined
+					? null
+					: {
+							file: basename(values.truth),
+							labelled: sc.labelled,
+							decided: sc.decided,
+							agree: sc.agree,
+							falsePass: sc.falsePass,
+							falseFail: sc.falseFail
+						}
+		};
+		await writeFile(join(out, 'result.json'), `${JSON.stringify(saved, null, '\t')}\n`);
 		const count = (st: StepStatus): number => steps.filter((x) => x.status === st).length;
 		console.log(
 			`단계 ${steps.length}개 — Pass ${count('pass')} · Fail ${count('fail')} · 확인 필요 ${count('needs-review')} · 미실행 ${count('not-run')}`

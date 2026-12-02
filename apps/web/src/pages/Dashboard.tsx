@@ -1,16 +1,20 @@
 import { useEffect, useState } from 'react';
 import { api, counts, duration, finalStatus, labelOf, runMs, when } from '../api';
-import type { LiveState, Run } from '../api';
+import type { DbStatus, LiveState, Run } from '../api';
 import { go } from '../App';
 import { Chip, Deco, DistBar, SectionTitle } from '../ui';
 
 export function Dashboard({ live }: { live: LiveState | null }) {
 	const [runs, setRuns] = useState<Run[] | null>(null);
+	const [db, setDb] = useState<DbStatus | null>(null);
 
 	useEffect(() => {
 		api.runs()
 			.then(setRuns)
 			.catch(() => setRuns([]));
+		api.db()
+			.then(setDb)
+			.catch(() => setDb(null));
 	}, [live?.running]);
 
 	const done = (runs ?? []).filter((r) => r.finished && r.steps.length > 0);
@@ -71,7 +75,9 @@ export function Dashboard({ live }: { live: LiveState | null }) {
 						{done.length}
 						<small>회</small>
 					</div>
-					<div className="note">이 PC에서 실행한 기록</div>
+					<div className="note">
+						{db?.connected === true ? `DB 저장 ${db.runs}회 · 이력 화면에서 비교` : '이 PC에서 실행한 기록'}
+					</div>
 				</div>
 				<div className="stat">
 					<div className="label">평균 통과율</div>
@@ -98,6 +104,27 @@ export function Dashboard({ live }: { live: LiveState | null }) {
 					<div className="note">단계 실행 시간 합</div>
 				</div>
 			</div>
+
+			{db !== null && db.enabled && (
+				<div
+					className="card row between click"
+					style={{ margin: '14px 0 18px', cursor: 'pointer' }}
+					onClick={() => go('/history')}
+				>
+					<div className="row">
+						<span className={`chip ${db.connected ? 'pass' : 'fail'}`}>
+							{db.connected ? '● 결과·이력 DB 연결됨' : 'DB 연결 안 됨'}
+						</span>
+						<b style={{ color: 'var(--navy)' }}>{db.where ?? ''}</b>
+						<span className="small muted">
+							{db.connected
+								? `실행 ${db.runs}개 · 단계 판정 ${db.steps}개 저장`
+								: (db.error ?? '잠시 뒤 다시 연결합니다')}
+						</span>
+					</div>
+					<span className="small">이력 보기 →</span>
+				</div>
+			)}
 
 			<div className="grid2">
 				<div>
