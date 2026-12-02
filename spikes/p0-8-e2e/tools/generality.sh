@@ -1,0 +1,50 @@
+#!/bin/bash
+# 범용성·회귀 측정 (사용자 PC 전용 경로 — 회사 자료는 저장소 밖에 있음).
+# 장(chapter)마다: 자동 프로필 만들기 → 그 장 TC 실행 → 원본 QA와 비교. 결과 요약은 out/generality.txt
+# 4(Search)를 넣으면 끝에 Search 틀린 TC 검출·기준 실행과 조건별 비교까지 한다.
+#
+#   bash tools/generality.sh 8 2 0 1 5 6 3 4 7     # 전체 (Home 때문에 30~40분)
+#   bash tools/generality.sh 4 7                   # 회귀만 (Search·Settings, 약 25분)
+#
+# 머지 기준(퇴보 금지): Search 18/23·틀린 Pass 0·틀린 TC 전부 검출, Settings 6/16·틀린 Pass/Fail 0,
+# 자동 프로필 차이 0 (차이가 나면 이유를 확인한 뒤에만). 대상 앱이 잠깐 죽어 "앱이 준비되지 않음"이 나온 실행은 버리고 다시 잰다.
+cd "$(dirname "$0")/.." || exit 1
+export PATH="$APPDATA/fnm/node-versions/v22.23.5/installation:$PATH"
+DL="${QA_DOWNLOADS:-C:/Users/twin/Downloads}"
+SPEC="${QA_SPEC:-C:/Users/twin/Documents/project_auto_qa/spikes/p0-8-e2e/ux}"
+TC_SRC="${QA_TC:-$DL/TravelPlus_앱_TC_v2.0.3.xlsx}"
+TRUTH="${QA_TRUTH:-$DL/TravelPlus_앱_QA_결과보고서_v2.0.3.xlsx}"
+SEED="${QA_SEED:-$DL/profile-d.local.json}"
+# 비교 기준 (12-02 머지 시점의 좋은 실행, out/에만 있음)
+BASE_SEARCH_PROFILE="${QA_BASE_SEARCH_PROFILE:-out/auto-2026-12-01T23-13-31}"
+BASE_SEARCH_RUN="${QA_BASE_SEARCH_RUN:-out/tc-2026-12-01T23-15-07}"
+BASE_SETTINGS_PROFILE="${QA_BASE_SETTINGS_PROFILE:-out/auto-2026-12-02T00-07-25}"
+
+mkdir -p out
+: > out/generality.txt
+for CH in "$@"; do
+  TC="$DL/TC_gen-$CH.xlsx"
+  cp "$TC_SRC" "$TC"
+  npx tsx tc.ts "$TC" --auto --screen "$CH" --profile "$SEED" --spec "$SPEC" > "out/gen-auto-$CH.log" 2>&1
+  P=out/$(grep -o "auto-20[0-9T-]*" "out/gen-auto-$CH.log" | tail -1)
+  echo "## chapter $CH profile $P" >> out/generality.txt
+  grep -E "^- 화면 [0-9]+개|^- 콜아웃 연결" "out/gen-auto-$CH.log" >> out/generality.txt
+  [ "$CH" = "4" ] && node tools/diff-profile.mjs "$BASE_SEARCH_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Search 자동 프로필 기준 대비 /' >> out/generality.txt
+  [ "$CH" = "7" ] && node tools/diff-profile.mjs "$BASE_SETTINGS_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Settings 자동 프로필 기준 대비 /' >> out/generality.txt
+  cp "$TC_SRC" "$TC"
+  timeout 3000 npx tsx tc.ts "$TC" --screen "$CH" --profile "$P/auto-profile.local.json" --spec "$SPEC" --truth "$TRUTH" > "out/gen-run-$CH.log" 2>&1
+  grep -E "자동 대상 단계|원본 QA와 같은|틀린 Pass|^Pass [0-9]|^Fail [0-9]|^확인 필요|^진입|^요소 대응|^문장 해석|^검사 종류|^콜아웃 표시|^단계 [0-9]+개|^미실행|앱이 준비되지 않음" "out/gen-run-$CH.log" >> out/generality.txt
+  echo "" >> out/generality.txt
+done
+echo ALLDONE >> out/generality.txt
+
+case " $* " in *" 4 "*)
+  D=out/$(grep -o "tc-20[0-9T-]*" out/gen-run-4.log | tail -1)
+  P4=out/$(grep -o "auto-20[0-9T-]*" out/gen-auto-4.log | tail -1)
+  echo "## Search 조건별 판정: 기준 실행 대비 (차이 0이어야 함 — 차이가 나면 원인 확인 전 머지 금지)" >> out/generality.txt
+  node tools/diff-result.mjs "$BASE_SEARCH_RUN/result.json" "$D/result.json" >> out/generality.txt
+  npx tsx mutate.ts "$TC_SRC" --baseline "$D/result.json" --out "$DL/TC_gen-mut.xlsx" --sheet Search --kinds key,count,exact-text > /dev/null 2>&1
+  npx tsx tc.ts "$DL/TC_gen-mut.xlsx" --profile "$P4/auto-profile.local.json" --spec "$SPEC" --mutations "$DL/TC_gen-mut.xlsx.mutations.json" > out/gen-mut.log 2>&1
+  grep -E "틀린 TC 검출" out/gen-mut.log | tail -1 >> out/generality.txt
+  echo MUTDONE >> out/generality.txt
+;; esac
