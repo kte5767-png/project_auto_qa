@@ -182,7 +182,7 @@ import {
 } from './autoProfile';
 import type { AutoPlanItem, SectionStep } from './autoProfile';
 import { decodePng } from './png';
-import { menuEntry, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
+import { menuEntry, menuItemById, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
 import { DEFAULT_TIMING, parseCalloutRef } from './scenario';
 import type { ElementDef, EntryStep, Timing } from './scenario';
 
@@ -3206,7 +3206,23 @@ async function autoMain(
 			(auto.screens[screen] as ScreenDef).entry = known(screen, entry);
 			console.log(`  ${screen} ${nav.title ?? ''} ← ${from ?? '(첫 화면)'} [${source}] ${note}`);
 			const trail: Trail[] = [];
-			const error = await runner.open(screen, trail, true);
+			let error = await runner.open(screen, trail, true);
+			// 메뉴 항목 글자로 못 갔으면(로그인하면 계정 항목이 사용자 이름이 되는 등): 메뉴 요소 중 id 낱말에 항목 이름이 든 것 하나로
+			if (error !== null && item.source === 'menu' && runner.app !== null) {
+				const now = await takeDomSnapshot(runner.app.driver, {});
+				for (const st of entry) {
+					if (!('press' in st) || st.until === undefined) continue;
+					const def = auto.elements?.[st.until];
+					if (def?.textIncludes === undefined) continue;
+					const byId = menuItemById(now, def.selector, def.textIncludes);
+					if (byId === null) continue;
+					auto.elements = { ...auto.elements, [st.until]: byId };
+					ctx.registry = buildRegistry(auto);
+					note += ` (메뉴 항목 글자가 화면에 없어 id 낱말로 고름: ${byId.selector})`;
+					console.log(`    메뉴 항목 글자로 못 감 → id 낱말로 다시: ${byId.selector}`);
+					error = await runner.open(screen, trail, true);
+				}
+			}
 			const driver = runner.app?.driver;
 			if (error !== null || driver === undefined) {
 				errors.push(`${screen}: ${error ?? '앱이 열려 있지 않음'}`);

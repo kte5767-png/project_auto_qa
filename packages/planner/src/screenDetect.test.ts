@@ -59,6 +59,12 @@ describe('matchSelector', () => {
 		expect(matchSelector(SEARCH, '.Panel_panel .Search_field.spottable')).toEqual([2]);
 		expect(matchSelector(SEARCH, '.Chips_row .Search_field')).toEqual([]);
 	});
+	it('속성 시작·끝·포함(^= $= *=)도 안다 (씨앗 공통 요소 선택자)', () => {
+		expect(matchSelector(SEARCH, '[data-spotlight-id^="panel"]')).toEqual([1]);
+		expect(matchSelector(SEARCH, '[data-spotlight-id$="-search"]')).toEqual([1]);
+		expect(matchSelector(SEARCH, '[data-spotlight-id*="nel-se"]')).toEqual([1]);
+		expect(matchSelector(SEARCH, '[data-spotlight-id*="없음"]')).toEqual([]);
+	});
 
 	it('모르는 문법이면 null (추측하지 않음)', () => {
 		expect(parseSimpleSelector('.a > .b')).toBeNull();

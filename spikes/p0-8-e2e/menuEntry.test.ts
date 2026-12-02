@@ -3,7 +3,7 @@ import type { DomNode, DomSnapshot } from '@auto-qa/focus';
 import type { NavScreen } from '@auto-qa/planner';
 import type { TcCase } from '@auto-qa/tc';
 import { describe, expect, it } from 'vitest';
-import { menuEntry, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
+import { menuEntry, menuItemById, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
 import type { AppProfile } from './profile';
 
 /** 합성 씨앗 (회사 자료 아님): 사이드 메뉴 → "Search" 항목 → OK로 들어가는 앱 */
@@ -237,5 +237,46 @@ describe('메뉴 문장 고르기·시트 이름', () => {
 		expect(sheetMenuTargets([tc('Bag', '9.4', 'x')], inNine, 'Side Menu', ['9.3', '9.4'], titles)[0]?.screen).toBe(
 			'9.3'
 		);
+	});
+});
+
+describe('menuItemById', () => {
+	const gnb = (id: string, text: string, i: number) => ({
+		i,
+		parent: 0,
+		tag: 'div',
+		id: null,
+		classes: [],
+		spotlightId: id,
+		container: false,
+		role: null,
+		label: null,
+		ownText: text,
+		value: null,
+		rect: { x: 0, y: i * 80, width: 300, height: 70 },
+		focusable: true,
+		focused: false,
+		probes: []
+	});
+	const snap: DomSnapshot = {
+		viewport: { width: 1920, height: 1080 },
+		nodes: [
+			{ ...gnb('root', '', 0), parent: -1, spotlightId: null },
+			gnb('nav_account_menu', 'Kim Tae', 1),
+			gnb('nav_home_menu', 'Home', 2),
+			gnb('nav_bag_menu', 'My Bag', 3)
+		],
+		truncated: false,
+		errors: []
+	};
+	it('메뉴 항목 글자가 없으면 id 낱말로 하나를 고른다 (사용자 이름으로 바뀐 계정 항목)', () => {
+		expect(menuItemById(snap, '[data-spotlight-id$="_menu"]', 'My Account')).toEqual({
+			selector: '[data-spotlight-id="nav_account_menu"]'
+		});
+	});
+	it('글자로 찾을 수 있거나, id 낱말로도 하나로 못 고르면 null', () => {
+		expect(menuItemById(snap, '[data-spotlight-id$="_menu"]', 'Home')).toBeNull();
+		expect(menuItemById(snap, '[data-spotlight-id$="_menu"]', 'Settings')).toBeNull();
+		expect(menuItemById(snap, '[data-spotlight-id$="_menu"]', 'Go')).toBeNull();
 	});
 });
