@@ -16,6 +16,9 @@ import type { KeyMapOptions } from './keymap';
  *   "없음" 상태의 다른 가족 화면은 같은 콜아웃에서 가는 조건부 이동(derived)으로 함께 낸다.
  * - "VKB 호출"처럼 화면 종류 낱말 없이 요소를 부르면, 그 요소 이름(줄임말은 aliases)이 제목에 든 화면이 대상이다.
  *   닫힘·숨김 상태 화면은 빼고, 이 화면이면(요소가 이 화면 안에 있음) 이동이 아니다.
+ * - 이동 문장인데 번호·이름으로 대상을 못 찾았고("국가 목록이 있는 페이지로 이동 (#5.1 국가 선택 페이지 참고)"),
+ *   그 문장의 참고 괄호가 다른 화면 하나만 가리키면 그 화면이 대상이다 (how='reference'). 문장은 이동을 말하고
+ *   설명은 참고 화면에 있다는 뜻이다. 이름으로 찾았거나 이동 문장이 아니면 참고는 여전히 이동이 아니다 (같은 자리의 다른 상태 등).
  */
 
 export interface GraphCallout {
@@ -45,8 +48,11 @@ export interface ScreenEdge {
 	to: string;
 	/** "~ 경우" 조건 (예: "검색 결과가 없을 경우"). 없으면 null */
 	condition: string | null;
-	/** 대상 화면을 정한 방법: 번호, 제목 이름, 바탕 낱말이 겹치는 가족, 부른 요소 이름이 든 제목 */
-	how: 'number' | 'name' | 'family' | 'element';
+	/**
+	 * 대상 화면을 정한 방법: 번호, 제목 이름, 바탕 낱말이 겹치는 가족, 부른 요소 이름이 든 제목,
+	 * 이름으로 못 찾은 이동 문장의 참고 괄호가 가리킨 번호 ("… 페이지로 이동 (#5.1 … 참고)")
+	 */
+	how: 'number' | 'name' | 'family' | 'element' | 'reference';
 	/** 문장이 글자 입력을 말함 ("검색어 입력된 결과 페이지") — 입력란에 글자를 넣고 확인해서 가도 된다 */
 	typed: boolean;
 	/** 같은 콜아웃의 다른 이동에서 가족 조건으로 끌어낸 이동 */
@@ -513,6 +519,15 @@ export function buildScreenGraph(
 						continue;
 					}
 					const target = resolveTarget(text, s, screens, condition, options);
+					// 이름으로 못 찾은 이동 문장: 참고 괄호가 다른 화면 하나만 가리키면 그 화면으로 간다
+					const referred =
+						target.ok || target.stays === true
+							? []
+							: referencedScreens(raw, known, options).filter((id) => id !== s.screenId);
+					if (!target.ok && referred.length === 1) {
+						edges.push({ ...edge, to: referred[0] ?? '', condition, how: 'reference', name: target.name });
+						continue;
+					}
 					if (!target.ok) {
 						unresolved.push({
 							...base,

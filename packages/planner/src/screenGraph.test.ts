@@ -151,4 +151,37 @@ describe('buildScreenGraph', () => {
 		// "찾기 페이지" → 9.1·9.2 모두 바탕이 "찾기"이고 둘 다 결과 없음 상태가 아니라 정할 수 없음
 		expect(reasons.find((r) => r.startsWith('9.5#1'))).toContain('하나로 정할 수 없음');
 	});
+
+	it('이름으로 못 찾은 이동 문장은 그 문장의 참고 괄호가 가리키는 화면 하나로 간다', () => {
+		const list = buildScreenGraph([
+			{
+				screenId: '8',
+				title: 'Places',
+				entryConditions: [],
+				callouts: [
+					sel('3', '지역 목록', [
+						'지역별 나라 목록을 고를 수 있는 페이지로 이동 (#8.1. Places - 나라 고르기 페이지 참고)'
+					]),
+					// 참고가 둘이면 고르지 않는다
+					sel('4', '지도', ['지도 위 나라를 고를 수 있는 페이지로 이동 (#8.1 참고, #8.2 참고)']),
+					// 이동 문장이 아니면 참고는 이동이 아님
+					sel('5', '안내', ['안내 문구 제공 (#8.2. 나라 상세 참고)'])
+				]
+			},
+			{
+				screenId: '8.1',
+				title: '나라 고르기',
+				entryConditions: [],
+				callouts: [sel('3', '나라 목록', ['나라 상세 페이지로 이동 (#8.1. 나라 고르기 참고)'])]
+			},
+			{ screenId: '8.2', title: '나라 상세', entryConditions: [], callouts: [] }
+		]);
+		const from = (f: string, c: string) => list.edges.filter((e) => e.from === f && e.callout === c);
+		expect(from('8', '3')).toMatchObject([{ to: '8.1', how: 'reference', action: 'select', derived: false }]);
+		expect(from('8', '4')).toEqual([]);
+		expect(list.unresolved.some((u) => u.from === '8' && u.callout === '4')).toBe(true);
+		expect(from('8', '5')).toEqual([]);
+		// 이름으로 찾았으면 참고(자기 화면)는 상관없이 이름대로
+		expect(from('8.1', '3')).toMatchObject([{ to: '8.2', how: 'name' }]);
+	});
 });

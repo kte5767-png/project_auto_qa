@@ -223,23 +223,50 @@ export function planAutoEntries(graph: ScreenGraph, profile: AppProfile): AutoPl
 	return plan;
 }
 
+const edgeNote = (e: ScreenEdge): string =>
+	`${e.from}#${e.callout} ${e.action === 'submit' ? '글자 확인' : 'OK'} (${e.how}${e.derived ? ', 가족 조건' : ''})`;
+
 /** 계획의 head번째부터 이동 지도를 넓이 우선으로 따라 계획을 늘린다 (계획에 이미 있는 화면은 건너뜀) */
 export function extendPlan(graph: ScreenGraph, plan: AutoPlanItem[], planned: Set<string>, head: number): void {
 	for (let h = head; h < plan.length; h++) {
 		const cur = plan[h]?.screen ?? '';
 		for (const e of graph.edges) {
 			if (e.from !== cur || planned.has(e.to)) continue;
-			plan.push({
-				screen: e.to,
-				from: cur,
-				entry: [],
-				source: 'auto',
-				edge: e,
-				note: `${e.from}#${e.callout} ${e.action === 'submit' ? '글자 확인' : 'OK'} (${e.how}${e.derived ? ', 가족 조건' : ''})`
-			});
+			plan.push({ screen: e.to, from: cur, entry: [], source: 'auto', edge: e, note: edgeNote(e) });
 			planned.add(e.to);
 		}
 	}
+}
+
+/**
+ * 앞 화면에 들어가지 못해 만들 수 없는 진입의 다른 길: 같은 화면으로 오는 이동 지도의 다른 선 중 앞 화면이 계획에 있고
+ * 실패하지 않았으며 아직 써 보지 않은 것 (이미 들어간 앞 화면, 가족 조건이 아닌 선을 먼저). 넓이 우선 계획은 먼저 닿은 길
+ * 하나만 두므로, 다른 장을 거쳐 가는 길(검색 결과 → 도시 상세)이 막히면 이 장 안의 길(목록 → 도시 상세)로 다시 간다.
+ * 새 계획 항목은 계획 끝에 붙여 그 앞 화면 뒤에 실행한다. 없으면 null
+ */
+export function rerouteEntry(
+	screen: string,
+	graph: ScreenGraph,
+	at: {
+		planned: ReadonlySet<string>;
+		entered: ReadonlySet<string>;
+		failed: ReadonlySet<string>;
+		/** 이 화면에 이미 써 본 앞 화면 */
+		tried: ReadonlySet<string>;
+	}
+): AutoPlanItem | null {
+	const ok = graph.edges.filter(
+		(e) =>
+			e.to === screen &&
+			e.from !== screen &&
+			at.planned.has(e.from) &&
+			!at.failed.has(e.from) &&
+			!at.tried.has(e.from)
+	);
+	const rank = (e: ScreenEdge): number => (at.entered.has(e.from) ? 0 : 2) + (e.derived ? 1 : 0);
+	const [best] = [...ok].sort((a, b) => rank(a) - rank(b));
+	if (best === undefined) return null;
+	return { screen, from: best.from, entry: [], source: 'auto', edge: best, note: edgeNote(best) };
 }
 
 /**
