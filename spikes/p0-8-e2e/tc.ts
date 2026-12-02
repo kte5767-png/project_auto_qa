@@ -2907,30 +2907,35 @@ async function scanSections(
 		}
 		stall = 0;
 		last = now;
-		const snap = await takeDomSnapshot(driver, {});
-		const sec = focusedSection(snap, o);
-		if (sec === null) continue;
-		const x = Math.max(0, sec.rect.x);
-		const y = Math.max(0, sec.rect.y - o.sectionPadPx);
-		const right = Math.min(snap.viewport.width, sec.rect.x + sec.rect.width);
-		const bottom = Math.min(snap.viewport.height, sec.rect.y + sec.rect.height + o.sectionPadPx);
-		if (right - x < 20 || bottom - y < 20) continue;
-		// 사진이 늦게 뜨거나 넘어가는 중이면 서명이 달라진다: 연달아 두 번 같은 배치가 나올 때까지 찍는다 (안정화 대기, 상한 있음)
-		let sig: LayoutSignature | null = null;
-		for (let shot = 0; shot < timing.maxSectionShots; shot++) {
+		// 화면이 스크롤되는 중이거나 사진이 늦게 뜨면 섹션 위치·배치가 달라진다: 섹션 위치와 배치 서명이 연달아 두 번 같을 때까지
+		// 다시 읽고 찍는다 (안정화 대기, 상한 maxSectionShots)
+		let got: { key: string; rect: string; sig: LayoutSignature } | null = null;
+		let settled = false;
+		for (let shot = 0; shot < timing.maxSectionShots && !settled; shot++) {
 			if (shot > 0) await sleep(timing.pollMs);
+			const snap = await takeDomSnapshot(driver, {});
+			const sec = focusedSection(snap, o);
+			if (sec === null) break;
+			const x = Math.max(0, sec.rect.x);
+			const y = Math.max(0, sec.rect.y - o.sectionPadPx);
+			const right = Math.min(snap.viewport.width, sec.rect.x + sec.rect.width);
+			const bottom = Math.min(snap.viewport.height, sec.rect.y + sec.rect.height + o.sectionPadPx);
+			if (right - x < 20 || bottom - y < 20) break;
 			const png = decodePng(await driver.screenshot());
 			const k = png.width / snap.viewport.width;
-			const now = layoutSignature(
+			const sig = layoutSignature(
 				png,
 				{ x: x * k, y: y * k, width: (right - x) * k, height: (bottom - y) * k },
 				1 / k
 			);
-			const same = sig !== null && sameLayout(sig, now);
-			sig = now;
-			if (same) break;
+			const rect = [x, y, right, bottom].map(Math.round).join(',');
+			settled = got !== null && got.key === sec.spotlightId && got.rect === rect && sameLayout(got.sig, sig);
+			got = { key: sec.spotlightId, rect, sig };
 		}
-		if (sig !== null) steps.push({ step: i, key: sec.spotlightId, sig });
+		if (got === null) continue;
+		steps.push({ step: i, key: got.key, sig: got.sig });
+		const top = got.sig.groups.slice(0, 2).map((g) => `${Math.round(g.w)}x${Math.round(g.h)}×${g.n}`);
+		console.log(`      ▼${i} ${got.key} [${got.rect}] ${top.join(' ')}${settled ? '' : ' (자리 안 잡힘)'}`);
 	}
 	return { steps, leave };
 }

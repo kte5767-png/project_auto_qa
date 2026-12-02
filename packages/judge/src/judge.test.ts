@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { focusSubject, splitClauses } from './clauses';
 import type { Check, Clause } from './clauses';
-import { checkExactText, checkMaxCount, checkPresence, normalizeText } from './text';
+import { DEFAULT_TEXT_OPTIONS, checkExactText, checkMaxCount, checkPresence, normalizeText } from './text';
 import { aggregateStep, gateAiVerdict } from './verdict';
 import type { CheckResult } from './verdict';
 
@@ -163,6 +163,19 @@ describe('글자·개수 비교 (문구는 UX 기준, D-036)', () => {
 		expect(r.verdict).toBe('fail');
 		expect(r.explanation).toBe('① 검색창 문구가 다름: 기대 "Search your place." / 실제 "Search place"');
 		expect(checkExactText('Search your place.', [], '① 검색창').explanation).toContain('문구가 없음');
+	});
+
+	it('비슷한 글자조차 없으면(다른 요소·상태일 수 있음) Fail 대신 확인 필요, 작은 차이는 그대로 Fail', () => {
+		const far = checkExactText('View More', ['Hanbok in Graceful Motion and Colors'], '① 목록');
+		expect(far.verdict).toBe('needs-review');
+		expect(far.explanation).toContain('비슷한 글자가 없음');
+		// 틀린 TC("X" → "X 틀림")·짧은 문구도 작은 차이면 Fail
+		expect(checkExactText('All 틀림', ['All', 'Tour'], 'x').verdict).toBe('fail');
+		expect(checkExactText('Recent 틀림', ['Recent'], 'x').verdict).toBe('fail');
+		expect(
+			checkExactText('View More', ['Hanbok in Graceful'], 'x', { ...DEFAULT_TEXT_OPTIONS, minSimilarity: 0 })
+				.verdict
+		).toBe('fail');
 	});
 
 	it('따옴표 모양·공백만 맞추고 대소문자·마침표는 설정으로 정한다', () => {
