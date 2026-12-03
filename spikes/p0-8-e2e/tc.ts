@@ -293,6 +293,19 @@ function regrade(rows: LinkRow[], job: LinkJob, link: AppCalloutLink, g: Grading
 	if (row !== undefined && at >= 0) rows[at] = row;
 }
 
+/** 처음 채점 뒤 바뀐 콜아웃(같은 이름 빌림·화면을 움직여 찾음) 한 줄을 그 연결을 고른 화면으로 다시 채점한다 */
+function regradeRow(
+	rows: LinkRow[],
+	screen: string,
+	link: AppCalloutLink,
+	snap: DomSnapshot,
+	probes: SnapshotProbe[]
+): void {
+	const [row] = gradeScreen(screen, { screenId: screen, callouts: [link] }, snap, null, probes);
+	const at = rows.findIndex((r) => r.screen === screen && r.no === link.no);
+	if (row !== undefined && at >= 0) rows[at] = row;
+}
+
 /** 애매한 콜아웃 연결을 로컬 AI에게 코드 근접 후보 중에서 고르게 한다 (브라우저를 닫은 뒤). 바꾼 연결과 기록 줄을 돌려준다 */
 async function assistLinks(
 	jobs: readonly LinkJob[],
@@ -3219,17 +3232,18 @@ async function revealCallout(
 	driver: Driver,
 	call: NavCallout,
 	before: DomSnapshot,
-	maxKeys: number
-): Promise<AppCalloutLink | null> {
+	maxKeys: number,
+	probes: SnapshotProbe[] = []
+): Promise<{ link: AppCalloutLink; snap: DomSnapshot } | null> {
 	const focused = before.nodes.find((n) => n.focused);
 	if (focused === undefined || call.rect === null) return null;
 	const key = revealKey(focused.rect, call.rect);
 	let last: string | null = null;
 	for (let i = 0; i < maxKeys; i++) {
 		const { obs } = await runner.session.press(key, false);
-		const after = await takeDomSnapshot(driver, {});
+		const after = await takeDomSnapshot(driver, { probes });
 		const found = revealedLink(call, before, after);
-		if (found !== null) return found;
+		if (found !== null) return { link: found, snap: after };
 		// 포커스가 더 안 움직이면 멈춘다. 이름(focusText)이 아니라 실제 요소·위치로 본다 — 아직 잇지 않은 목록에서는
 		// 항목마다 이름이 같아(예: "검색 결과 목록") 움직였는데도 멈춘 것으로 보였다
 		const f = obs.focus;
@@ -3559,6 +3573,7 @@ async function autoMain(
 				const borrowed = call === undefined ? null : borrowSameName(call, c, knownNames, snap);
 				if (borrowed === null) continue;
 				link.callouts[k] = borrowed;
+				regradeRow(rows, screen, borrowed, snap, probes);
 				revealed.push(
 					`- ${screen} ${calloutMark(c.no)}: \`${borrowed.selector?.selector ?? ''}\` (${borrowed.reason})`
 				);
@@ -3583,11 +3598,14 @@ async function autoMain(
 					base = await takeDomSnapshot(driver, focusables === undefined ? {} : { focusables });
 					console.log(`    ${calloutMark(c.no)} 이 콜아웃의 테스트 데이터로 다시 들어가 찾음`);
 				}
-				const found = await revealCallout(runner, driver, call, base, ctx.timing.maxRevealKeys);
+				const shown = await revealCallout(runner, driver, call, base, ctx.timing.maxRevealKeys, probes);
 				runner.useData(screen, null);
 				const mark = `${screen} ${calloutMark(c.no)}`;
-				if (found !== null) {
+				const found = shown?.link ?? null;
+				if (shown !== null && found !== null) {
 					link.callouts[k] = found;
+					// 연결 채점도 움직인 뒤 화면(고른 요소가 보이는 화면)으로 다시 한다
+					regradeRow(rows, screen, found, shown.snap, probes);
 					revealed.push(`- ${mark}: \`${found.selector?.selector ?? ''}\` (${found.reason})`);
 					console.log(`    ${calloutMark(c.no)} 화면을 움직여 찾음 → ${found.selector?.selector ?? '-'}`);
 				} else {
@@ -3609,6 +3627,8 @@ async function autoMain(
 			const sharedDrop = dropSharedLinks(link);
 			if (sharedDrop.dropped.length > 0) {
 				link.callouts = sharedDrop.link.callouts;
+				for (const c of link.callouts)
+					if (sharedDrop.dropped.includes(c.no)) regradeRow(rows, screen, c, snap, probes);
 				const marks = sharedDrop.dropped.map(calloutMark).join(' ');
 				shared.push(`- ${screen} ${marks}: 같은 요소에 이어져 고르지 않음`);
 				console.log(`    ${marks}: 다른 콜아웃과 같은 요소에 이어져 고르지 않음`);
