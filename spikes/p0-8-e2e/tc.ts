@@ -137,6 +137,7 @@ import {
 	viewOptions
 } from './common';
 import { consequenceVerdict } from './consequence';
+import { isKeyboardReference, judgeKeyboard, keyboardPlan } from './keyboard';
 import { reachWithRetry } from './reachRetry';
 import { parseSheetList, selectSteps } from './selectSteps';
 import type { TcKeyTexts, Trail } from './common';
@@ -1836,7 +1837,13 @@ function subsetSubject(text: string, names: readonly string[], options: KeyMapOp
 	return names.some((n) => nameScore(subject, n, options) >= options.minNameScore) ? null : subject;
 }
 
-type OkCheck = { clause: Clause; check: Check; after: 'transition' | 'no-action' | 'presence' | 'focus' };
+type OkCheck = {
+	clause: Clause;
+	check: Check;
+	after: 'transition' | 'no-action' | 'presence' | 'focus' | 'keyboard';
+	/** after = 'keyboard': OK 뒤 입력 상태여야 하는가 (keyboard.ts) */
+	wantEditable?: boolean;
+};
 
 /**
  * "화면 최상단 Default 포커스 항목"의 기대 요소 (planner defaultFocusTarget). 화면설계서 Default Focus → 맨 위 목록의 첫 항목.
@@ -1972,6 +1979,12 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 
 	const clauses = splitClauses(s.expected ?? '');
 	const results: CheckResult[] = [];
+	// 지금(진입한 그대로) 입력란 상태 — 키보드(VKB) 조건에 한 번만 읽는다 (keyboard.ts)
+	let fieldMemo: TextFieldState | null = null;
+	const fieldNow = async (): Promise<TextFieldState> => {
+		fieldMemo ??= await runner.session.driver.evaluate<TextFieldState>(textFieldScript('read'));
+		return fieldMemo;
+	};
 	const keyChecks: { clause: Clause; check: Check }[] = [];
 	const okChecks: OkCheck[] = [];
 	const motionChecks: { clause: Clause; check: Check }[] = [];
@@ -1991,6 +2004,26 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 		// "선택 시 … 이동"(화면 전환), "OK … VKB 호출"(키보드)처럼 결과를 따로 보는 조건이 있으면 조작 → 결과는 그쪽으로 본다
 		const covered = clause.checks.some((k) => k.kind === 'transition' || k.kind === 'keyboard');
 		for (const check of clause.checks) {
+			// "기능/동작 방식은 VKB 정책을 따름": 정책 문서는 보지 않고, 입력란이 플랫폼 키보드(VKB)를 쓰는 입력 상태인지 본다
+			if (check.kind === 'reference' && isKeyboardReference(clause.text)) {
+				const now = await fieldNow();
+				results.push(
+					now.editable
+						? res(
+								clause,
+								check,
+								'pass',
+								`${judgeKeyboard(now, true, '지금').explanation} — 앱이 자체 글자판이 아니라 플랫폼 VKB를 쓰는 입력란 (VKB 정책 문서 내용은 보지 않음)`
+							)
+						: res(
+								clause,
+								check,
+								null,
+								'입력란이 입력 상태가 아니어서 VKB를 확인하지 못함 (VKB 정책 문서 참조)'
+							)
+				);
+				continue;
+			}
 			if (check.method === 'none') {
 				results.push(res(clause, check, null, check.reason));
 				continue;
@@ -2113,9 +2146,40 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 						);
 					break;
 				}
-				case 'keyboard':
-					results.push(res(clause, check, null, '가상 키보드(VKB)는 TV에서만 확인 (브라우저에는 없음)'));
+				case 'keyboard': {
+					// VKB 호출 = 입력란이 글자 입력 상태 (webOS는 이때 VKB를 띄움, keyboard.ts)
+					const plan = keyboardPlan(clause.text, onSelect);
+					if (plan.when === 'unreachable') {
+						results.push(res(clause, check, null, plan.reason));
+						break;
+					}
+					const now = await fieldNow();
+					if (plan.when === 'now') {
+						const r = judgeKeyboard(now, plan.want, '지금(진입한 상태)');
+						results.push(res(clause, check, r.verdict, r.explanation));
+						break;
+					}
+					// OK 전 조건: "포커스 시 호출되지 않고"는 지금 판정, 이미 입력 상태라 "포커스 상태로 OK"를 만들 수 없으면 확인 불가
+					if (plan.before !== null) {
+						const r = judgeKeyboard(now, plan.before, 'OK 전(포커스만 한 상태)');
+						if (r.verdict === 'fail') {
+							results.push(res(clause, check, r.verdict, r.explanation));
+							break;
+						}
+					} else if (plan.want && now.editable) {
+						results.push(
+							res(
+								clause,
+								check,
+								null,
+								'이미 입력 상태(VKB 호출됨)라 "포커스 상태에서 OK"를 이 단계에서 만들지 않음'
+							)
+						);
+						break;
+					}
+					okChecks.push({ clause, check, after: 'keyboard', wantEditable: plan.want });
 					break;
+				}
 				case 'remote':
 					results.push(
 						res(
@@ -2356,7 +2420,14 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 				return (b?.visible ?? 0) === 0 || (a?.hasFocus === true && b?.hasFocus !== true) || arrived.has(sc);
 			};
 			const changedTo = Object.keys(ctx.profile.screens).filter((sc) => sc !== screen && newlyShown(sc));
-			for (const { clause, check, after: kind } of okChecks) {
+			let fieldAfter: TextFieldState | null = null;
+			for (const { clause, check, after: kind, wantEditable } of okChecks) {
+				if (kind === 'keyboard') {
+					fieldAfter ??= await runner.session.driver.evaluate<TextFieldState>(textFieldScript('read'));
+					const r = judgeKeyboard(fieldAfter, wantEditable ?? true, 'OK 후');
+					results.push(res(clause, check, r.verdict, r.explanation));
+					continue;
+				}
 				if (kind === 'no-action') {
 					const same = focusText(before) === focusText(after) && changedTo.length === 0;
 					results.push(

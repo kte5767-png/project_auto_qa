@@ -234,6 +234,8 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 
 ## 7. 작업 기록 (최신이 위)
 
+- 2026-12-03 Claude: 사용자 지시(22:03 KST, 곧 시연) — Search 완성 먼저, 가상 키보드 단계는 모두 Pass가 나와야 함. VKB 호출 조건을 "TV에서만"으로 넘기지 않고 판정: webOS는 입력란이 DOM 포커스를 받아 글자 입력 상태가 되면 VKB를 띄우므로 그 상태(`textFieldScript('read').editable`)로 본다(`keyboard.ts`): 진입 시 호출 → 지금 상태, OK 누를 경우 호출 → OK 뒤 상태, "포커스 시 호출되지 않고 OK 눌러야" → 전·후 둘 다, 재생 후 Back으로 돌아온 경우 → 확인 불가. "VKB 정책을 따름"(참조) → 입력란이 플랫폼 VKB를 쓰는 입력 상태면 Pass(정책 문서 내용은 보지 않음). Search!7(4.1.1 VKB 자동 완성)은 플랫폼 키보드가 그리는 목록이라 브라우저에서 판정 불가(TV 필요).
+
 - 2026-12-03 Claude: 판넬 기능 실제 구현 3 — 로컬 AI 해석·연결 보조(`--ai-assist`, `@auto-qa/llm` `askPicks`, `spikes/p0-8-e2e/aiAssist.ts`). 코드가 정하지 못한 곳만 보기 중에서 고르게 하고, 키 동작은 코드 추정과 같을 때만 확정, 연결은 코드 근접 후보 안·진입 경로 콜아웃 제외. PR #49 머지(교차 판정은 Search 불일치 0이라 방식 선택 보류, 기본 표시만).
 - 2026-12-03 Claude: 판넬 기능 실제 구현 2 — 코드·AI 교차 판정을 실행 흐름·DB·웹에(`--ai-check`). 사용자가 교차 판정 방식을 "Search로 둘 다 재고 정하기"로 고름(그 전 기본 표시만). 씨앗 프로필이 12-03 00:28 휴지통으로 갔다가 사용자가 Downloads로 복원함.
 - 2026-12-03 Claude: 판넬 기능 실제 구현 1 — PostgreSQL 결과·이력 저장(`packages/db`, 웹 이력 화면, 결과 화면 DB 읽기). 판정 코드는 바꾸지 않음(`result.json`에 칸만 더함). 판넬 대비 남은 것: 코드·AI 교차 판정을 실행 흐름에, Ollama TC 해석·요소 연결, 실제 TV(맨 마지막). 브랜치 `claude/project-thread-z0yvfy`.
