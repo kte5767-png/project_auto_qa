@@ -194,6 +194,7 @@ import {
 	focusedSection,
 	matchSections,
 	sameView,
+	endsWithTyping,
 	seedOf,
 	screenNamesFrom,
 	seedQuery,
@@ -3516,7 +3517,33 @@ async function autoMain(
 				continue;
 			}
 			const probes = truthProbes(registry, screen);
-			const snap = await takeDomSnapshot(driver, { probes, ...(focusables === undefined ? {} : { focusables }) });
+			const shoot = (): Promise<DomSnapshot> =>
+				takeDomSnapshot(driver, { probes, ...(focusables === undefined ? {} : { focusables }) });
+			let snap = await shoot();
+			// 글자를 넣어 들어간 화면이 바탕 화면과 입력란 값만 다르면 앱이 아직 반응하지 않은 것(서버 응답이 늦거나 실패):
+			// 그대로 찍으면 결과·"결과 없음" 안내가 없는 화면을 이 화면으로 알고 화면 표시·연결을 정한다.
+			// 바뀔 때까지 기다리고(timing.readyTimeoutMs), 안 바뀌면 처음부터 다시 들어간다(timing.reachRetries)
+			const typedFrom = itemFrom ?? from ?? null;
+			const typedBase = typedFrom === null ? undefined : snaps.get(typedFrom);
+			if (typedBase !== undefined && endsWithTyping((auto.screens[screen] as ScreenDef).entry)) {
+				const unchanged = (): boolean => sameView(typedBase, snap, true);
+				for (let n = 0; unchanged() && n <= ctx.timing.reachRetries; n++) {
+					if (n > 0) {
+						console.log(
+							`    [주의] 글자를 넣어도 ${typedFrom} 화면 그대로 → 처음부터 다시 들어감 (${n}/${ctx.timing.reachRetries})`
+						);
+						if ((await runner.open(screen, [], true)) !== null) break;
+						snap = await shoot();
+					}
+					const end = Date.now() + ctx.timing.readyTimeoutMs;
+					while (unchanged() && Date.now() < end) {
+						await sleep(ctx.timing.pollMs);
+						snap = await shoot();
+					}
+				}
+				// 끝내 같으면 그대로 둔다 (글자 수 상한 화면처럼 입력란 값만 바뀌는 화면도 있음)
+				if (unchanged()) note += ` (주의: 글자를 넣어도 바탕 화면 ${typedFrom}과 입력란 값만 다름)`;
+			}
 			if (snap.errors.length > 0) console.log(`    [주의] ${snap.errors.join(' / ')}`);
 			const fromSnap = from === undefined ? undefined : snaps.get(from);
 			if (fromSnap !== undefined && sameView(fromSnap, snap)) {

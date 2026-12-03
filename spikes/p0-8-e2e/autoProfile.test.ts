@@ -25,6 +25,7 @@ import {
 	focusedSection,
 	matchSections,
 	sameView,
+	endsWithTyping,
 	screenNamesFrom,
 	seedOf,
 	seedQuery,
@@ -251,6 +252,19 @@ describe('화면 표시·입력란', () => {
 		const moved = { ...SEARCH, nodes: SEARCH.nodes.map((n) => ({ ...n, focused: n.i === 1 })) };
 		expect(sameView(SEARCH, moved)).toBe(true);
 		expect(sameView(SEARCH, RESULT)).toBe(false);
+	});
+
+	it('입력란 값만 다르면 값을 빼고 볼 때 같은 화면 (글자를 넣었는데 앱이 아직 반응하지 않음)', () => {
+		const typed = { ...SEARCH, nodes: SEARCH.nodes.map((n, i) => (i === 1 ? { ...n, value: 'b' } : n)) };
+		expect(sameView(SEARCH, typed)).toBe(false);
+		expect(sameView(SEARCH, typed, true)).toBe(true);
+		expect(sameView(SEARCH, RESULT, true)).toBe(false);
+	});
+
+	it('진입 경로가 글자 입력으로 끝나는가', () => {
+		expect(endsWithTyping([{ focus: '7.3.1#2' }, { type: 'b', submit: true }])).toBe(true);
+		expect(endsWithTyping([{ focus: '7.3.1#2' }, { press: 'OK' }])).toBe(false);
+		expect(endsWithTyping([])).toBe(false);
 	});
 
 	it('앞 화면과 구별되지 않는 표시는 앞 화면 표시를 함께 쓰고, 첫 화면은 씨앗, 못 고르면 주어진 프로필', () => {
