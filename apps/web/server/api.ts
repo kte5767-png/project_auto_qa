@@ -4,12 +4,15 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, extname, join, resolve } from 'node:path';
+import { normalize, readWorkbook, suggestProfile } from '@auto-qa/tc';
 import JSZip from 'jszip';
 import type { Plugin } from 'vite';
 import type { Run } from '../src/api';
 import { DbLink } from './db';
 import { aiArgs } from './runArgs';
 import { runFromRecord } from './dbRuns';
+import { profileScreenIds, sheetArgs, sheetChoices } from './sheets';
+import type { SheetChoice } from './sheets';
 import { CAPTURE_DIR, reportCaptures, reportHtml } from './report';
 import { LogBuffer, markStopped, pickRunId, runIdAt, sseFrame } from './stream';
 
@@ -64,9 +67,41 @@ export interface RunRequest {
 	aiModel?: string;
 	/** 코드와 AI가 다를 때: mark = 판정은 코드대로 표시만, review = 일치 시에만 확정(불일치면 확인 필요) */
 	aiOnDisagree?: 'mark' | 'review';
+	/** 로컬 AI로 TC 해석 보조 (tc.ts --ai-assist) */
+	aiAssist?: boolean;
+	/** 검수할 시트 (tc.ts --sheet). 없으면 예전처럼 화면 4.x */
+	sheets?: string[];
 }
 
 let live: Live | null = null;
+
+/** TC 엑셀은 크고 읽는 데 시간이 걸린다: 같은 파일(수정 시각까지 같음)이면 한 번 읽은 시트 목록을 쓴다 */
+const sheetCache = new Map<string, { mtimeMs: number; cases: Awaited<ReturnType<typeof readCases>> }>();
+
+async function readCases(path: string): Promise<ReturnType<typeof normalize>['cases']> {
+	const grid = await readWorkbook(path);
+	return normalize(grid, suggestProfile(grid)).cases;
+}
+
+/** 시트마다 자동 대상 단계 수. 앱 프로필은 진입 경로가 있는 화면 수를 세는 데만 (읽지 못하면 0으로) */
+async function readSheets(tc: string, profile: string): Promise<SheetChoice[]> {
+	const path = resolve(ROOT, tc);
+	const mtimeMs = (await stat(path)).mtimeMs;
+	let cached = sheetCache.get(path);
+	if (cached?.mtimeMs !== mtimeMs) {
+		cached = { mtimeMs, cases: await readCases(path) };
+		sheetCache.set(path, cached);
+	}
+	let screens = new Set<string>();
+	if (profile.trim() !== '') {
+		try {
+			screens = profileScreenIds(JSON.parse(await readFile(resolve(ROOT, profile), 'utf8')) as unknown);
+		} catch {
+			screens = new Set();
+		}
+	}
+	return sheetChoices(cached.cases, screens);
+}
 
 /** 저장소 루트의 .env (DATABASE_URL 등). 이미 있는 환경 변수가 이긴다 */
 const ENV_FILE = join(ROOT, '.env');
@@ -283,7 +318,7 @@ function killTree(child: ChildProcess): void {
 	}
 }
 
-function startRun(args: RunRequest): Live {
+function startRun(args: RunRequest, sheetCli: readonly string[]): Live {
 	const runId = runIdAt(new Date());
 	const cli = [
 		'tsx',
@@ -301,6 +336,7 @@ function startRun(args: RunRequest): Live {
 	else if (args.headed) cli.push('--headed');
 	if (args.overwrite) cli.push('--overwrite');
 	cli.push(...aiArgs(args));
+	cli.push(...sheetCli);
 	// Windows에서 pnpm·npx는 .cmd라 셸로 띄운다. 인자는 따옴표로 감싼다.
 	// Windows 밖에서는 프로세스 묶음을 따로 만들어 중지할 때 아래 프로세스까지 끝낸다
 	const quoted = cli.map((a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a));
@@ -401,6 +437,22 @@ export function autoQaApi(): Plugin {
 						send(res, 200, { exists: path !== '' && existsSync(resolve(ROOT, path)) });
 						return;
 					}
+					if (req.method === 'GET' && parts[0] === 'sheets') {
+						// TC 엑셀의 시트 목록과 자동 대상 단계 수 (이 PC 안에서만 읽고 이름·숫자만 화면에)
+						const tc = url.searchParams.get('tc') ?? '';
+						if (tc === '' || !existsSync(resolve(ROOT, tc))) {
+							send(res, 400, { error: 'TC 파일이 없습니다' });
+							return;
+						}
+						try {
+							send(res, 200, { sheets: await readSheets(tc, url.searchParams.get('profile') ?? '') });
+						} catch (e) {
+							send(res, 400, {
+								error: `TC 시트를 읽지 못했습니다: ${e instanceof Error ? e.message : String(e)}`
+							});
+						}
+						return;
+					}
 					if (req.method === 'GET' && parts[0] === 'ping') {
 						const target = url.searchParams.get('url') ?? '';
 						const started = Date.now();
@@ -449,8 +501,14 @@ export function autoQaApi(): Plugin {
 							send(res, 400, { error: `TC 파일이 없습니다: ${args.tc}` });
 							return;
 						}
+						let sheetCli: string[];
 						try {
 							aiArgs(args);
+							const known =
+								(args.sheets ?? []).length === 0
+									? new Set<string>()
+									: new Set((await readSheets(args.tc, args.profile)).map((x) => x.sheet));
+							sheetCli = sheetArgs(args.sheets, known);
 						} catch (e) {
 							send(res, 400, { error: e instanceof Error ? e.message : String(e) });
 							return;
@@ -458,7 +516,7 @@ export function autoQaApi(): Plugin {
 						// 처음 실행하는 PC에는 out 폴더가 아직 없다
 						await mkdir(OUT, { recursive: true });
 						await writeFile(SETTINGS, JSON.stringify(args, null, '\t'));
-						live = startRun(args);
+						live = startRun(args, sheetCli);
 						broadcast('live', liveState());
 						broadcast('log', { reset: true, lines: [], seq: 0 });
 						void tick();

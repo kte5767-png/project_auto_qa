@@ -198,6 +198,19 @@ export interface Settings {
 	aiOnDisagree?: 'mark' | 'review';
 	/** 코드가 정하지 못한 키 동작 대상만 로컬 AI에 묻고, 코드 추정과 같을 때만 확정 */
 	aiAssist?: boolean;
+	/** 검수할 시트. 없으면 예전처럼 화면 4.x */
+	sheets?: string[];
+}
+
+/** TC 엑셀의 시트 하나 (새 검수 "검수할 시트") */
+export interface SheetChoice {
+	sheet: string;
+	/** 자동 대상 단계 */
+	auto: number;
+	/** 그중 앱 프로필에 화면 진입 경로가 있는 단계 */
+	ready: number;
+	/** 화면설계서 장 번호 (예: ["4"]) */
+	chapters: string[];
 }
 
 /** 이 화면(웹 서버)에서 띄운 검수 프로세스 */
@@ -223,6 +236,10 @@ export const api = {
 	settings: () => fetch('/api/settings').then((r) => json<Settings>(r)),
 	check: (path: string) =>
 		fetch(`/api/check?path=${encodeURIComponent(path)}`).then((r) => json<{ exists: boolean }>(r)),
+	sheets: (tc: string, profile: string) =>
+		fetch(`/api/sheets?tc=${encodeURIComponent(tc)}&profile=${encodeURIComponent(profile)}`).then((r) =>
+			json<{ sheets: SheetChoice[] }>(r)
+		),
 	ping: (url: string) =>
 		fetch(`/api/ping?url=${encodeURIComponent(url)}`).then((r) =>
 			json<{ ok: boolean; status: number; ms: number }>(r)

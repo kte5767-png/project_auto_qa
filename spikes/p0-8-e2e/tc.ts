@@ -136,6 +136,8 @@ import {
 	target,
 	viewOptions
 } from './common';
+import { reachWithRetry } from './reachRetry';
+import { parseSheetList, selectSteps } from './selectSteps';
 import type { TcKeyTexts, Trail } from './common';
 import { BrowserHost, WebOsHost } from './host';
 import { exceptionCallouts, matchTitle, sameData, stepTestData, titlePattern } from './stepData';
@@ -210,8 +212,10 @@ const { values, positionals } = parseArgs({
 		 * 목업 배치와 맞춰 찾는다. 없으면 --spec 파일에 그림이 있을 때만
 		 */
 		'spec-images': { type: 'string', multiple: true, default: [] },
-		/** 화면설계서 번호 앞부분 (기본 4 = 4.x) */
+		/** 화면설계서 번호 앞부분 (기본 4 = 4.x). TC 실행에서 --sheet를 주면 쓰지 않는다 */
 		screen: { type: 'string', default: '4' },
+		/** 이 시트들의 자동 대상 단계만 (쉼표로 구분, 예: Search,Settings). 웹 "검수할 시트" */
+		sheet: { type: 'string' },
 		/** 이 단계만 (예: Search!9,Search!10) */
 		only: { type: 'string' },
 		url: { type: 'string' },
@@ -1945,17 +1949,32 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 	ctx.live.phase('화면 표시 확인 중');
 	const entryObs = runner.current?.entryObs ?? (await runner.session.observe());
 	let obs = await runner.session.observe();
+	// 처음에 못 가면 판정 전에 홈부터 다시 들어가 찾아간다 (늦게 그려지는 영역). 끝내 못 가면 그 이유를 뒤 키·선택 확인에도
+	// 넘겨, 앞 조건은 "보이지 않음"인데 뒤 키 확인만 다시 들어가 닿는 어긋남이 없게 한다
+	let unreached: string | null = null;
+	const reachTarget = async (): Promise<void> => {
+		const out = await reachWithRetry(
+			() => runner.reach(screen, no, trail),
+			ctx.timing.reachRetries,
+			(miss, n) =>
+				record(
+					trail,
+					{
+						key: null,
+						focus: `목표 ${calloutMark(no)}에 못 감 → 처음부터 다시 진입 (${n}/${ctx.timing.reachRetries}): ${miss.reason}`,
+						stable: true
+					},
+					'    '
+				)
+		);
+		if (out.miss === null) obs = await runner.session.observe();
+		else unreached = out.miss.reason;
+	};
 	// 처음에 안 보이는 콜아웃(스크롤해야 나타나는 "맨 위로" 버튼 등)은 찾아가서 본다. 못 가면 안 보이는 그대로 판정
-	if ((target(obs, element)?.visible ?? 0) === 0) {
-		const miss = await runner.reach(screen, no, trail);
-		if (miss === null) obs = await runner.session.observe();
-	}
+	if ((target(obs, element)?.visible ?? 0) === 0) await reachTarget();
 	// 글자로 고른 목록 항목(예외 항목)이 화면 밖(스크롤 아래)에 있으면 키로 찾아가 화면에 보이게 한 뒤 본다 (캡처에도 보이게)
 	const def = ctx.registry.elements[element];
-	if (def?.textIncludes !== undefined && outsideView(obs, element)) {
-		const miss = await runner.reach(screen, no, trail);
-		if (miss === null) obs = await runner.session.observe();
-	}
+	if (unreached === null && def?.textIncludes !== undefined && outsideView(obs, element)) await reachTarget();
 	const t = target(obs, element);
 	const title = ctx.registry.title(screen, no);
 	const titleObs = title === undefined ? undefined : target(obs, title);
@@ -2211,8 +2230,9 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 	for (const { clause, check } of motionChecks)
 		results.push(await checkMotion(runner, screen, no, element, t, clause, check, trail));
 
-	// 키 동작: 목표 첫 항목에서 키 하나씩. 누른 뒤에는 키로 목표에 돌아온다 (못 돌아오면 그때만 다시 연다)
-	let blocked: string | null = null;
+	// 키 동작: 목표 첫 항목에서 키 하나씩. 누른 뒤에는 키로 목표에 돌아온다 (못 돌아오면 그때만 다시 연다).
+	// 판정 전 다시 시도까지 해도 목표에 못 갔으면 같은 이유로 확인 필요 (앞 조건과 같은 화면 상태로 본다)
+	let blocked: string | null = unreached;
 	// 판정 기준은 TC (D-044·D-046): 이 단계의 키 동작 문장으로 기대 위치를 정한다. 화면설계서는 이름·위치·길 찾기에만
 	const tcKeys: TcKeyTexts = {
 		screen,
@@ -3840,18 +3860,10 @@ async function main(): Promise<void> {
 		};
 	}
 	const only = values.only === undefined ? null : new Set(values.only.split(',').map((x) => x.trim()));
-	const prefix = values.screen;
-	const selected: [TcCase, TcStep][] = [];
-	for (const c of cases) {
-		const screen = c.specRef?.screenId ?? '';
-		if (!(screen === prefix || screen.startsWith(`${prefix}.`))) continue;
-		for (const s of c.steps) {
-			if (s.automation !== 'auto' || (s.expected ?? '').trim() === '') continue;
-			if (only !== null && !only.has(`${c.sheet}!${s.row}`)) continue;
-			selected.push([c, s]);
-		}
-	}
-	console.log(`TC ${basename(tcPath)}: 화면 ${prefix}.x 자동 대상 단계 ${selected.length}개`);
+	const pick = selectSteps(cases, { sheets: parseSheetList(values.sheet), screen: values.screen, only });
+	if (pick.unknownSheets.length > 0) console.log(`TC 파일에 없는 시트: ${pick.unknownSheets.join(', ')}`);
+	const selected = pick.selected;
+	console.log(`TC ${basename(tcPath)}: ${pick.scope} 자동 대상 단계 ${selected.length}개`);
 
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 	const runId = values.run ?? `tc-${stamp}`;
