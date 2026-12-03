@@ -69,7 +69,7 @@ export interface RunRequest {
 	aiOnDisagree?: 'mark' | 'review';
 	/** 로컬 AI로 TC 해석 보조 (tc.ts --ai-assist) */
 	aiAssist?: boolean;
-	/** 검수할 시트 (tc.ts --sheet). 없으면 예전처럼 화면 4.x */
+	/** 검수할 시트 (tc.ts --sheet). TC 파일에서 읽은 시트 이름만, 하나 이상 */
 	sheets?: string[];
 }
 
@@ -504,10 +504,9 @@ export function autoQaApi(): Plugin {
 						let sheetCli: string[];
 						try {
 							aiArgs(args);
-							const known =
-								(args.sheets ?? []).length === 0
-									? new Set<string>()
-									: new Set((await readSheets(args.tc, args.profile)).map((x) => x.sheet));
+							// 웹에서는 TC 파일에서 읽은 시트 중 하나 이상을 골라야 한다 (시트 이름은 파일마다 다름)
+							if ((args.sheets ?? []).length === 0) throw new Error('검수할 시트를 하나 이상 고르세요');
+							const known = new Set((await readSheets(args.tc, args.profile)).map((x) => x.sheet));
 							sheetCli = sheetArgs(args.sheets, known);
 						} catch (e) {
 							send(res, 400, { error: e instanceof Error ? e.message : String(e) });

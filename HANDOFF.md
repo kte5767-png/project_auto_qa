@@ -260,3 +260,4 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 - 2026-12-01 Claude: 자동 프로필 14→16/23(부분 화면설계서), 전체 UX 내보내기 지원 시작. 입력란 회귀(65·67)와 4.4 이름(23) 남김.
 - 2026-12-03 Claude: PR #50 머지. 엔진 버그 수정 — 처음 보이지 않는 목표에 못 가면 판정 전에 홈부터 다시 진입해 찾아간다(`timing.reachRetries`, 기본 1, `spikes/p0-8-e2e/reachRetry.ts`). 끝내 못 가면 그 이유로 키·선택 확인도 확인 필요(앞 '보이지 않음'과 뒤 키 확인이 어긋나던 Search!60 사례).
 - 2026-12-03 Claude: 웹 새 검수 Step 4 "검수할 시트"를 고를 수 있게 함 (시트마다 자동 대상·진입 경로 있는 단계 수, 체크박스, `tc.ts --sheet`, `spikes/p0-8-e2e/selectSteps.ts`, `apps/web/server/sheets.ts`, `apps/web/src/sheets.ts`). `--sheet`가 없으면 예전처럼 `--screen`(기본 4).
+- 2026-12-03 Claude: 사용자 지적("시트를 박아 두면 새 프로젝트 TC에서 안 됨")으로 새 검수 순서를 파일 → **TC에서 읽은 시트 고르기** → 앱 주소 → 실행 환경으로 바꾸고, 시트 목록을 읽지 못하거나 고르지 않으면 시작하지 않게 함(화면 4.x 대체 실행 없앰, 서버도 400). generality.sh Git Bash Node 경로 수정.
