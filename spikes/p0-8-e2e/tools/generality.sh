@@ -9,7 +9,11 @@
 # 머지 기준(퇴보 금지): Search 18/23·틀린 Pass 0·틀린 TC 전부 검출, Settings 6/16·틀린 Pass/Fail 0,
 # 자동 프로필 차이 0 (차이가 나면 이유를 확인한 뒤에만). 대상 앱이 잠깐 죽어 "앱이 준비되지 않음"이 나온 실행은 버리고 다시 잰다.
 cd "$(dirname "$0")/.." || exit 1
-export PATH="$APPDATA/fnm/node-versions/v22.23.5/installation:$PATH"
+# Node 22 (fnm). Git Bash의 $APPDATA는 "C:\Users\..."라 PATH 구분자(:)와 섞여 깨지므로 cygpath로 /c/Users/... 꼴로 바꾼다.
+# 다른 버전·폴더면 QA_NODE_DIR로 준다. 폴더가 없으면 PATH를 건드리지 않는다 (이미 Node 22면 그대로)
+NODE_DIR="${QA_NODE_DIR:-${APPDATA:-}/fnm/node-versions/v22.23.5/installation}"
+command -v cygpath > /dev/null 2>&1 && NODE_DIR="$(cygpath -u "$NODE_DIR")"
+[ -d "$NODE_DIR" ] && export PATH="$NODE_DIR:$PATH"
 DL="${QA_DOWNLOADS:-C:/Users/twin/Downloads}"
 SPEC="${QA_SPEC:-C:/Users/twin/Documents/project_auto_qa/spikes/p0-8-e2e/ux}"
 TC_SRC="${QA_TC:-$DL/TravelPlus_앱_TC_v2.0.3.xlsx}"

@@ -102,15 +102,16 @@ export function NewRun({ running }: { running: boolean }) {
 	if (s === null) return <main className="page">{error ?? '불러오는 중…'}</main>;
 	const set = (patch: Partial<Settings>): void => setS({ ...s, ...patch });
 	const chosen = s.sheets ?? [];
-	// 시트 목록을 읽었으면 하나 이상 골라야 시작. 못 읽었으면 예전처럼 화면 4.x로 (시트를 넘기지 않음)
-	const sheetsOk = sheets.list === null ? sheets.error !== null : chosen.length > 0;
+	// 시트는 TC 파일에서 읽은 목록에서만 고른다 (파일마다 다름). 읽지 못했거나 하나도 고르지 않으면 시작하지 않는다
+	const sheetsOk = sheets.list !== null && chosen.length > 0;
+	const tcName = tcOk === true ? (s.tc.split(/[\\/]/).pop() ?? '') : '';
 	const ready = tcOk === true && specOk === true && profileOk === true && sheetsOk && !running;
 
 	const start = async (): Promise<void> => {
 		setBusy(true);
 		setError(null);
 		try {
-			await api.start(sheets.list === null ? { ...s, sheets: undefined } : s);
+			await api.start(s);
 			go('/live');
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
@@ -169,8 +170,62 @@ export function NewRun({ running }: { running: boolean }) {
 						원본은 자동으로 백업됩니다.
 					</p>
 
+					<SectionTitle
+						aside={sheets.list === null ? undefined : `${chosen.length} / ${sheets.list.length} 시트`}
+					>
+						<span className="stepbadge">Step 2</span> 검수할 시트
+						{tcName === '' ? '' : ` — ${tcName}에서 읽음`}
+					</SectionTitle>
+					<div className="card sheets">
+						{tcOk !== true ? (
+							<div className="small muted">
+								Step 1에서 TC 엑셀을 넣으면 그 파일을 읽어 시트 목록을 보여 줍니다 (시트 이름은 파일마다
+								다름).
+							</div>
+						) : sheets.error !== null ? (
+							<div className="small" style={{ color: 'var(--fail)' }}>
+								{sheets.error} — 시트를 읽지 못하면 검수를 시작할 수 없습니다. 파일을 확인해 주세요.
+							</div>
+						) : sheets.list === null ? (
+							<div className="small muted">TC 시트를 읽는 중…</div>
+						) : (
+							<>
+								{sheets.list.map((x) => {
+									const on = chosen.includes(x.sheet);
+									return (
+										<label key={x.sheet} className={`sheet ${on ? 'on' : ''}`}>
+											<input
+												type="checkbox"
+												checked={on}
+												onChange={(e) =>
+													set({
+														sheets: toggleSheet(
+															sheets.list ?? [],
+															chosen,
+															x.sheet,
+															e.target.checked
+														)
+													})
+												}
+											/>
+											<div>
+												<b>{x.sheet}</b>{' '}
+												{x.ready === 0 && <span className="chip waiting">진입 경로 없음</span>}
+												<div className="small muted">{sheetDetail(x)}</div>
+											</div>
+										</label>
+									);
+								})}
+								<div className="small muted" style={{ marginTop: 8 }}>
+									음성 안내·가상 키보드 단계는 TV 연결 후 확인합니다. 진입 경로가 없는 단계는
+									미실행(빈칸)으로 남습니다.
+								</div>
+							</>
+						)}
+					</div>
+
 					<SectionTitle>
-						<span className="stepbadge">Step 2</span> 앱 주소
+						<span className="stepbadge">Step 3</span> 앱 주소
 					</SectionTitle>
 					<div className="card">
 						<div className="small" style={{ fontWeight: 700, color: 'var(--navy)' }}>
@@ -206,7 +261,7 @@ export function NewRun({ running }: { running: boolean }) {
 					</div>
 
 					<SectionTitle>
-						<span className="stepbadge">Step 3</span> 실행 환경
+						<span className="stepbadge">Step 4</span> 실행 환경
 					</SectionTitle>
 					<div className="envs">
 						<button
@@ -307,56 +362,6 @@ export function NewRun({ running }: { running: boolean }) {
 							</div>
 						)}
 					</div>
-
-					<SectionTitle
-						aside={sheets.list === null ? undefined : `${chosen.length} / ${sheets.list.length} 시트`}
-					>
-						<span className="stepbadge">Step 4</span> 검수할 시트
-					</SectionTitle>
-					<div className="card sheets">
-						{tcOk !== true ? (
-							<div className="small muted">TC 엑셀을 확인하면 시트 목록이 나옵니다.</div>
-						) : sheets.error !== null ? (
-							<div className="small" style={{ color: 'var(--fail)' }}>
-								{sheets.error} — 시트를 고르지 않으면 화면 4.x 단계로 검수합니다.
-							</div>
-						) : sheets.list === null ? (
-							<div className="small muted">TC 시트를 읽는 중…</div>
-						) : (
-							<>
-								{sheets.list.map((x) => {
-									const on = chosen.includes(x.sheet);
-									return (
-										<label key={x.sheet} className={`sheet ${on ? 'on' : ''}`}>
-											<input
-												type="checkbox"
-												checked={on}
-												onChange={(e) =>
-													set({
-														sheets: toggleSheet(
-															sheets.list ?? [],
-															chosen,
-															x.sheet,
-															e.target.checked
-														)
-													})
-												}
-											/>
-											<div>
-												<b>{x.sheet}</b>{' '}
-												{x.ready === 0 && <span className="chip waiting">진입 경로 없음</span>}
-												<div className="small muted">{sheetDetail(x)}</div>
-											</div>
-										</label>
-									);
-								})}
-								<div className="small muted" style={{ marginTop: 8 }}>
-									음성 안내·가상 키보드 단계는 TV 연결 후 확인합니다. 진입 경로가 없는 단계는
-									미실행(빈칸)으로 남습니다.
-								</div>
-							</>
-						)}
-					</div>
 				</div>
 
 				<aside>
@@ -393,8 +398,8 @@ export function NewRun({ running }: { running: boolean }) {
 									<div className="small muted">
 										{sheets.list === null
 											? sheets.error === null
-												? 'TC 엑셀 확인 후'
-												: '화면 4.x (시트 목록을 읽지 못함)'
+												? 'TC 엑셀을 읽은 뒤 고름'
+												: '시트 목록을 읽지 못함'
 											: chosen.length === 0
 												? '하나 이상 고르세요'
 												: `${chosen.join(', ')} · 자동 대상 ${selectedSteps(sheets.list, chosen)}단계`}
