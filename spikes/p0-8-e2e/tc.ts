@@ -204,7 +204,7 @@ import { decodePng } from './png';
 import { menuEntry, menuItemById, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
 import { discoverMenu, discoveredEntry } from './menuDiscover';
 import { entryReportText, gradeEntry, truthDetectProbe } from './entryGrade';
-import { landingScreen, linkedRatio, ratioText } from './landing';
+import { deadEndLanding, landingScreen, linkedRatio, ratioText, reachCount } from './landing';
 import type { EntryRow } from './entryGrade';
 import { DEFAULT_TIMING, parseCalloutRef } from './scenario';
 import type { ElementDef, EntryStep, Timing } from './scenario';
@@ -3489,7 +3489,25 @@ async function autoMain(
 					ratios.set(id, linkedRatio(linkScreenToApp(n, snap)));
 				}
 				console.log(`    메뉴로 들어간 화면 알아보기 (콜아웃 연결 비율): ${ratioText(ratios)}`);
-				const better = landingScreen(screen, ratios);
+				// 이 화면에서 갈 곳: 이동 지도 선, 또는 탭 진입(장에서 들어오는 선이 없는 화면의 콜아웃 글자가 이 화면에 하나로 있음)
+				const inThis = (id: string): boolean => inChapter(id, values.screen);
+				const reach = new Map(
+					[...ratios.keys(), screen].map((id) => [id, reachCount(graph.edges, id, inThis)])
+				);
+				const hasTabs = [...specNavs].some(
+					([id, n]) =>
+						id !== screen &&
+						inThis(id) &&
+						n.callouts.length > 0 &&
+						!graph.edges.some((e) => e.to === id) &&
+						tabTarget(n, snap) !== null
+				);
+				if (hasTabs) reach.set(screen, Math.max(reach.get(screen) ?? 0, 1));
+				const better = landingScreen(screen, ratios) ?? deadEndLanding(screen, ratios, reach);
+				if (better === null && (reach.get(screen) ?? 0) === 0)
+					console.log(
+						`    막다른 화면이지만 대신 볼 화면을 하나로 정하지 못함 (닿는 화면 수: ${[...reach].map(([id, n]) => `${id} ${n}`).join(', ')})`
+					);
 				if (better !== null && !processed.has(better)) {
 					const at = plan.indexOf(item);
 					plan.splice(at + 1, 0, {

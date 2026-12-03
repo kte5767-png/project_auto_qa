@@ -50,3 +50,44 @@ export function ratioText(ratios: ReadonlyMap<string, number>): string {
 		.map(([id, r]) => `${id} ${Math.round(r * 100)}%`)
 		.join(', ');
 }
+
+/** 이동 지도로 from에서 갈 수 있는 화면 수 (keep에 드는 화면만, from 빼고) */
+export function reachCount(
+	edges: readonly { from: string; to: string }[],
+	from: string,
+	keep: (id: string) => boolean
+): number {
+	const seen = new Set([from]);
+	const queue = [from];
+	for (let h = 0; h < queue.length; h++) {
+		const cur = queue[h] as string;
+		for (const e of edges) {
+			if (e.from !== cur || seen.has(e.to) || !keep(e.to)) continue;
+			seen.add(e.to);
+			queue.push(e.to);
+		}
+	}
+	return seen.size - 1;
+}
+
+/**
+ * 막다른 메뉴 화면 대신 볼 화면: 지금 화면에서 이동 지도로 갈 곳이 없고 탭 진입도 없으면(장의 다른 화면에 하나도 못 감),
+ * 콜아웃 연결 비율이 하한 이상인 화면 중 이동 지도로 가장 많은 장 화면에 닿는 화면 (메뉴로 들어가면 뜨는 기본 화면은
+ * 장 안 다른 화면으로 가는 출발점이다). 닿는 수가 같으면 비율이 높은 쪽, 그래도 같으면 애매해서 null
+ */
+export function deadEndLanding(
+	current: string,
+	ratios: ReadonlyMap<string, number>,
+	reach: ReadonlyMap<string, number>,
+	options: LandingOptions = DEFAULT_LANDING_OPTIONS
+): string | null {
+	if ((reach.get(current) ?? 0) > 0) return null;
+	const ranked = [...ratios]
+		.filter(([id, r]) => id !== current && r >= options.minRatio && (reach.get(id) ?? 0) > 0)
+		.map(([id, r]) => ({ id, r, n: reach.get(id) ?? 0 }))
+		.sort((a, b) => b.n - a.n || b.r - a.r);
+	const [first, second] = ranked;
+	if (first === undefined) return null;
+	if (second !== undefined && second.n === first.n && second.r === first.r) return null;
+	return first.id;
+}

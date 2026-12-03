@@ -1,6 +1,6 @@
 import type { AppCalloutLink, AppScreenLink } from '@auto-qa/planner';
 import { describe, expect, it } from 'vitest';
-import { landingScreen, linkedRatio, ratioText } from './landing';
+import { deadEndLanding, landingScreen, linkedRatio, ratioText, reachCount } from './landing';
 
 const callout = (no: string, linked: boolean, ambiguous = false): AppCalloutLink =>
 	({
@@ -79,5 +79,35 @@ describe('landingScreen', () => {
 				])
 			)
 		).toBe('9.2 80%, 9.1 25%');
+	});
+});
+
+describe('막다른 메뉴 화면', () => {
+	// 합성 이동 지도: 9.2 → 9.1(키보드 상태), 9.2 → 9.5 → 9.6, 9.4는 팝업(나가는 선 없음)
+	const edges = [
+		{ from: '9.2', to: '9.1' },
+		{ from: '9.2', to: '9.5' },
+		{ from: '9.5', to: '9.6' },
+		{ from: '8.1', to: '9.4' }
+	];
+	const inCh = (id: string): boolean => id.startsWith('9.');
+	const reach = new Map(['9.1', '9.2', '9.4', '9.5'].map((id) => [id, reachCount(edges, id, inCh)]));
+	it('이동 지도로 닿는 장 화면 수', () => {
+		expect(reach.get('9.2')).toBe(3);
+		expect(reach.get('9.1')).toBe(0);
+		expect(reachCount(edges, '8.1', inCh)).toBe(1);
+	});
+	it('지금 화면이 막다르면 비율 하한을 넘는 화면 중 가장 많이 닿는 화면', () => {
+		const ratios = new Map([
+			['9.1', 1],
+			['9.4', 1],
+			['9.2', 0.8],
+			['9.5', 0.6]
+		]);
+		expect(deadEndLanding('9.1', ratios, reach)).toBe('9.2');
+	});
+	it('지금 화면에서 갈 곳이 있거나 비율이 낮으면 그대로', () => {
+		expect(deadEndLanding('9.2', new Map([['9.5', 1]]), reach)).toBeNull();
+		expect(deadEndLanding('9.1', new Map([['9.2', 0.3]]), reach)).toBeNull();
 	});
 });
