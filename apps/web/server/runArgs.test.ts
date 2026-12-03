@@ -18,6 +18,14 @@ describe('aiArgs', () => {
 		]);
 	});
 
+	it('해석 보조만 켜도 모델을 넘긴다', () => {
+		expect(aiArgs({ aiAssist: true, aiModel: 'gemma4:e4b', aiOnDisagree: 'review' })).toEqual([
+			'--ai-assist',
+			'--ai-model',
+			'gemma4:e4b'
+		]);
+	});
+
 	it('명령줄에 넘길 수 없는 글자·값은 막는다', () => {
 		expect(() => aiArgs({ aiCheck: true, aiModel: 'a & del x' })).toThrow(/모델 이름/);
 		expect(() => aiArgs({ aiCheck: true, aiOnDisagree: 'auto' as never })).toThrow(/mark/);

@@ -24,6 +24,9 @@ IMG_ARGS=()
 # 같은 AI 답으로 두 방식(표시만 / 일치 시에만 확정)을 나란히 잰다. 로컬 Ollama 모델 필요 (QA_AI_MODEL, 기본 gemma4:e4b)
 AI_ARGS=()
 [ "${QA_AI_CHECK:-}" = "1" ] && AI_ARGS=(--ai-check --ai-model "${QA_AI_MODEL:-gemma4:e4b}")
+# 로컬 AI 해석·연결 보조 (D-055 초안): QA_AI_ASSIST=1이면 자동 프로필·TC 실행 모두에 --ai-assist (코드가 정하지 못한 곳만 물음)
+ASSIST_ARGS=()
+[ "${QA_AI_ASSIST:-}" = "1" ] && ASSIST_ARGS=(--ai-assist --ai-model "${QA_AI_MODEL:-gemma4:e4b}")
 # 비교 기준 (12-02 머지 시점의 좋은 실행, out/에만 있음)
 BASE_SEARCH_PROFILE="${QA_BASE_SEARCH_PROFILE:-out/auto-2026-12-01T23-13-31}"
 BASE_SEARCH_RUN="${QA_BASE_SEARCH_RUN:-out/tc-2026-12-01T23-15-07}"
@@ -34,17 +37,17 @@ mkdir -p out
 for CH in "$@"; do
   TC="$DL/TC_gen-$CH.xlsx"
   cp "$TC_SRC" "$TC"
-  npx tsx tc.ts "$TC" --auto --screen "$CH" --profile "$SEED" --spec "$SPEC" "${IMG_ARGS[@]}" > "out/gen-auto-$CH.log" 2>&1
+  npx tsx tc.ts "$TC" --auto --screen "$CH" --profile "$SEED" --spec "$SPEC" "${IMG_ARGS[@]}" "${ASSIST_ARGS[@]}" > "out/gen-auto-$CH.log" 2>&1
   P=out/$(grep -o "auto-20[0-9T-]*" "out/gen-auto-$CH.log" | tail -1)
   echo "## chapter $CH profile $P" >> out/generality.txt
-  grep -E "^- 화면 [0-9]+개|^- 콜아웃 연결" "out/gen-auto-$CH.log" >> out/generality.txt
+  grep -E "^- 화면 [0-9]+개|^- 콜아웃 연결|로컬 AI (연결|해석) 보조|^  [0-9.]+ .*로컬 AI" "out/gen-auto-$CH.log" >> out/generality.txt
   [ "$CH" = "4" ] && node tools/diff-profile.mjs "$BASE_SEARCH_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Search 자동 프로필 기준 대비 /' >> out/generality.txt
   [ "$CH" = "7" ] && node tools/diff-profile.mjs "$BASE_SETTINGS_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Settings 자동 프로필 기준 대비 /' >> out/generality.txt
   cp "$TC_SRC" "$TC"
   RUN_AI=()
   [ "$CH" = "4" ] && RUN_AI=("${AI_ARGS[@]}")
-  timeout 4200 npx tsx tc.ts "$TC" --screen "$CH" --profile "$P/auto-profile.local.json" --spec "$SPEC" --truth "$TRUTH" "${RUN_AI[@]}" > "out/gen-run-$CH.log" 2>&1
-  grep -E "코드·AI 교차 확인|^\| (방식|표시만|일치 시에만)|^- (단계 [0-9]+개 교차|불일치 단계|일치\(교차)|자동 대상 단계|원본 QA와 같은|틀린 Pass|^Pass [0-9]|^Fail [0-9]|^확인 필요|^진입|^요소 대응|^문장 해석|^검사 종류|^콜아웃 표시|^단계 [0-9]+개|^미실행|앱이 준비되지 않음" "out/gen-run-$CH.log" >> out/generality.txt
+  timeout 4200 npx tsx tc.ts "$TC" --screen "$CH" --profile "$P/auto-profile.local.json" --spec "$SPEC" --truth "$TRUTH" "${RUN_AI[@]}" "${ASSIST_ARGS[@]}" > "out/gen-run-$CH.log" 2>&1
+  grep -E "로컬 AI 해석 보조|^  확정 |코드 추정 .*로컬 AI|코드·AI 교차 확인|^\| (방식|표시만|일치 시에만)|^- (단계 [0-9]+개 교차|불일치 단계|일치\(교차)|자동 대상 단계|원본 QA와 같은|틀린 Pass|^Pass [0-9]|^Fail [0-9]|^확인 필요|^진입|^요소 대응|^문장 해석|^검사 종류|^콜아웃 표시|^단계 [0-9]+개|^미실행|앱이 준비되지 않음" "out/gen-run-$CH.log" >> out/generality.txt
   echo "" >> out/generality.txt
 done
 echo ALLDONE >> out/generality.txt

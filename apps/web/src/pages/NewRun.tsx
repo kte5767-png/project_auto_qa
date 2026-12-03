@@ -223,7 +223,19 @@ export function NewRun({ running }: { running: boolean }) {
 								외부로 보내지 않음
 							</span>
 						</label>
-						{s.aiCheck === true && (
+						<label className="row" style={{ marginTop: 8 }}>
+							<input
+								type="checkbox"
+								checked={s.aiAssist === true}
+								onChange={(e) => set({ aiAssist: e.target.checked })}
+							/>
+							<b style={{ color: 'var(--navy)', whiteSpace: 'nowrap' }}>로컬 AI 해석 보조</b>
+							<span className="small muted">
+								— 키 동작 문장의 대상을 코드가 이름으로 정하지 못한 곳만 물어, 코드 추정과 같을 때만
+								확정합니다
+							</span>
+						</label>
+						{(s.aiCheck === true || s.aiAssist === true) && (
 							<div className="row small" style={{ marginTop: 10, gap: 16, flexWrap: 'wrap' }}>
 								<label className="row">
 									모델
@@ -233,24 +245,28 @@ export function NewRun({ running }: { running: boolean }) {
 										onChange={(e) => set({ aiModel: e.target.value })}
 									/>
 								</label>
-								<label className="row">
-									<input
-										type="radio"
-										name="aiOnDisagree"
-										checked={(s.aiOnDisagree ?? 'mark') === 'mark'}
-										onChange={() => set({ aiOnDisagree: 'mark' })}
-									/>
-									불일치는 표시만 (판정은 코드대로)
-								</label>
-								<label className="row">
-									<input
-										type="radio"
-										name="aiOnDisagree"
-										checked={s.aiOnDisagree === 'review'}
-										onChange={() => set({ aiOnDisagree: 'review' })}
-									/>
-									일치 시에만 확정 (불일치면 확인 필요)
-								</label>
+								{s.aiCheck === true && (
+									<>
+										<label className="row">
+											<input
+												type="radio"
+												name="aiOnDisagree"
+												checked={(s.aiOnDisagree ?? 'mark') === 'mark'}
+												onChange={() => set({ aiOnDisagree: 'mark' })}
+											/>
+											불일치는 표시만 (판정은 코드대로)
+										</label>
+										<label className="row">
+											<input
+												type="radio"
+												name="aiOnDisagree"
+												checked={s.aiOnDisagree === 'review'}
+												onChange={() => set({ aiOnDisagree: 'review' })}
+											/>
+											일치 시에만 확정 (불일치면 확인 필요)
+										</label>
+									</>
+								)}
 							</div>
 						)}
 					</div>
@@ -304,6 +320,7 @@ export function NewRun({ running }: { running: boolean }) {
 											: `브라우저 · ${s.headed ? '화면 보기' : '화면 없이'}`}
 										{s.aiCheck === true &&
 											` · 로컬 AI 교차 확인 (${s.aiOnDisagree === 'review' ? '일치 시에만 확정' : '표시만'})`}
+										{s.aiAssist === true && ' · 로컬 AI 해석 보조'}
 									</div>
 								</div>
 							</li>

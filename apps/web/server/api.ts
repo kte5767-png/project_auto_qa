@@ -390,6 +390,7 @@ export function autoQaApi(): Plugin {
 							aiCheck: false,
 							aiModel: 'gemma4:e4b',
 							aiOnDisagree: 'mark',
+							aiAssist: false,
 							...saved
 						});
 						return;
