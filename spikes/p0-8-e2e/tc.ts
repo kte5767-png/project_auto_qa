@@ -137,6 +137,7 @@ import {
 	viewOptions
 } from './common';
 import { consequenceVerdict } from './consequence';
+import { marqueeVerdict, startedMoving } from './marquee';
 import { isKeyboardReference, judgeKeyboard, keyboardPlan } from './keyboard';
 import { reachWithRetry } from './reachRetry';
 import { parseSheetList, selectSteps } from './selectSteps';
@@ -1074,43 +1075,51 @@ async function checkMotion(
 			break;
 		}
 	}
-	const { motionWaitMs, motionMarginMs, motionGapMs } = ctx.timing;
+	const { motionWaitMs, motionMarginMs, motionGapMs, motionPollMs, motionStartToleranceMs } = ctx.timing;
 	const waitMs = typeof check.value === 'number' ? check.value * 1000 : motionWaitMs;
-	// 기다리기 전(포커스 직후) 한 번 더: "N초 뒤 시작"인데 이미 움직이는지
-	await sleep(Math.min(motionGapMs, waitMs / 2));
-	const early = await sample();
-	// 포커스 직후에는 Marquee 묶음이 새로 그려져 넘치는 요소 수가 바뀐다(움직임 아님). 같은 요소들이 실제로 움직였는지
-	// 조금 뒤 한 번 더 재어 본다 (N초 전, 요소 수가 같을 때만)
-	await sleep(Math.min(motionGapMs / 2, Math.max(0, waitMs / 2 - motionGapMs / 2)));
-	const early2 = await sample();
-	const earlyAt = (Date.now() - started) / 1000;
-	const startedEarly = early.positions.length === early2.positions.length && compareMotion(early, early2) === 'moved';
-	await sleep(Math.max(0, started + waitMs + motionMarginMs - Date.now()));
-	const a = await sample();
-	await sleep(motionGapMs);
-	const b = await sample();
-	if (!b.focused) return res(clause, check, 'needs-review', '기다리는 동안 포커스가 사라짐');
-	const moved = compareMotion(first, a) === 'moved' || compareMotion(a, b) === 'moved';
 	const sec = `${(waitMs / 1000).toFixed(waitMs % 1000 === 0 ? 0 : 1)}초`;
-	const where = `${focusText(await runner.session.observe())}, 넘치는 글자 ${b.overflowing}개`;
 	if (still) {
+		await sleep(Math.max(0, started + waitMs + motionMarginMs - Date.now()));
+		const a = await sample();
+		await sleep(motionGapMs);
+		const b = await sample();
+		if (!b.focused) return res(clause, check, 'needs-review', '기다리는 동안 포커스가 사라짐');
+		const moved = compareMotion(first, a) === 'moved' || compareMotion(a, b) === 'moved';
+		const where = `${focusText(await runner.session.observe())}, 넘치는 글자 ${b.overflowing}개`;
 		return moved
 			? res(clause, check, 'fail', `Marquee가 없어야 하는데 넘치는 글자가 움직임 (${where})`)
 			: res(clause, check, 'pass', `포커스 ${sec} 넘게 넘치는 글자가 움직이지 않음 (${where})`);
 	}
-	if (!moved)
-		return res(clause, check, 'fail', `포커스 ${sec} 뒤에도 넘치는 글자가 움직이지 않음 — Marquee 없음 (${where})`);
-	if (typeof check.value === 'number' && startedEarly) {
-		return res(
-			clause,
-			check,
-			'needs-review',
-			fresh
-				? `포커스 약 ${earlyAt.toFixed(1)}초 안에 이미 움직임 — TC는 ${sec} 뒤 시작, 사람 확인 (${where})`
-				: `포커스가 언제 들어왔는지 몰라(옆 항목으로 갔다 올 수 없음) ${sec} 뒤 시작인지 정하지 못함 (${where})`
-		);
+	// 포커스부터 짧은 간격으로 계속 재어 실제로 움직이기 시작한 시각을 찾는다 (한 시점만 보면 실행마다 결과가 흔들림, marquee.ts).
+	// 시작은 그 뒤에도 같은 방향으로 계속 움직일 때만 (포커스 효과로 한 번 자리가 바뀐 것은 빼고)
+	const deadline = started + waitMs + motionMarginMs;
+	const samples: { at: number; s: MotionSample }[] = [{ at: started, s: first }];
+	let startMs: number | null = null;
+	while (Date.now() < deadline && startMs === null) {
+		await sleep(motionPollMs);
+		samples.push({ at: Date.now(), s: await sample() });
+		const [a, b, c] = samples.slice(-3);
+		if (a !== undefined && b !== undefined && c !== undefined && startedMoving(a.s, b.s, c.s))
+			startMs = b.at - started;
 	}
-	return res(clause, check, 'pass', `포커스 ${sec} 뒤 넘치는 글자가 움직임 (${where})`);
+	let movedAtEnd = startMs !== null;
+	let last = samples[samples.length - 1]?.s ?? first;
+	if (startMs === null) {
+		await sleep(Math.max(0, deadline - Date.now()));
+		const a = await sample();
+		await sleep(motionGapMs);
+		last = await sample();
+		movedAtEnd = compareMotion(first, a) === 'moved' || compareMotion(a, last) === 'moved';
+	}
+	if (!last.focused) return res(clause, check, 'needs-review', '기다리는 동안 포커스가 사라짐');
+	const where = `${focusText(await runner.session.observe())}, 넘치는 글자 ${last.overflowing}개`;
+	const r = marqueeVerdict(
+		{ startMs, movedAtEnd, fresh },
+		typeof check.value === 'number' ? check.value : null,
+		motionStartToleranceMs,
+		where
+	);
+	return res(clause, check, r.verdict, r.explanation);
 }
 
 /**
