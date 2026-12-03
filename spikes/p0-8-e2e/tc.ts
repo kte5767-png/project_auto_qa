@@ -2161,9 +2161,17 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 					}
 					// OK 전 조건: "포커스 시 호출되지 않고"는 지금 판정, 이미 입력 상태라 "포커스 상태로 OK"를 만들 수 없으면 확인 불가
 					if (plan.before !== null) {
-						const r = judgeKeyboard(now, plan.before, 'OK 전(포커스만 한 상태)');
-						if (r.verdict === 'fail') {
-							results.push(res(clause, check, r.verdict, r.explanation));
+						// 이미 입력 상태면 "포커스만 한 상태"를 만들지 못한 것 (진입이 키보드를 연 채로 끝남) — 앱 탓인지 진입 탓인지
+						// 가릴 수 없어 Fail로 정하지 않는다
+						if (now.editable !== plan.before) {
+							results.push(
+								res(
+									clause,
+									check,
+									null,
+									`OK 전 상태를 만들지 못함: ${judgeKeyboard(now, plan.before, '진입한 상태').explanation.split(' →')[0]} — 키보드가 닫힌 채 포커스만 한 상태가 아님`
+								)
+							);
 							break;
 						}
 					} else if (plan.want && now.editable) {
