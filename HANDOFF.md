@@ -239,6 +239,8 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 
 ## 7. 작업 기록 (최신이 위)
 
+- 2026-12-03 15:58 KST 사용자 요청으로 일시 중지(다른 업무). PC: 4차 측정(ee5ddee) 중단 — Search는 끝남(10/23, 틀린 Fail 38·45 그대로 → `preferDataEntry`로는 안 고쳐짐, 4.5 진입·②③ items 차이 확인 필요), Settings·틀린 TC는 못 돌림. Ollama 끔, DB 컨테이너 auto-qa-postgres-1 stop(삭제 안 함, 다시 켜기: `docker start auto-qa-postgres-1` 또는 `pnpm db:up`). 다음: 4차 auto-report로 4.5 진입이 바뀌었는지 확인 → 38·45, 그다음 4.3·4.7 진입.
+
 - 2026-12-03 Claude: 씨앗 없이 3차(73ad365): Search 들어간 화면 1→5(4.2·4.5·4.6·4.8 새로), 같은 판정 1→10/23, 틀린 TC 0→14/16, 틀린 Pass 0, 틀린 Fail 2(38·45). 원인: 4.5에 추천 항목 OK 길로 들어가 결과 내용이 달라 ②·③이 묶음+항목이 아닌 항목 선택자로 이어짐(씨앗 있을 땐 검색어 입력 길). 고침: 같은 앞 화면에서 오는 선이 여럿이면 시험 데이터를 넣는 길 먼저(`preferDataEntry`). Settings 30·31 흔들림은 같은 코드 재실행에서 원래대로 — 7.3.4(결과 없음) 화면 표시·가이드 문구 선택이 타이밍에 흔들림(재현성 과제, 남음).
 
 - 2026-12-03 Claude: 씨앗 없이 2차(873c68a): 첫 화면 표시 해결(Settings 못 들어간 화면 5→2), Search는 그대로 1/23 — 콜아웃 연결 비율이 여러 화면에서 100%로 같아 구별이 안 됨. 고침: 메뉴 화면이 막다르면(이동 지도 선·탭 진입 없음) 비율 하한을 넘는 화면 중 이동 지도로 가장 많은 장 화면에 닿는 화면으로 봄(`landing.ts` deadEndLanding).
