@@ -1,6 +1,6 @@
 import type { AppCalloutLink, AppScreenLink } from '@auto-qa/planner';
 import { describe, expect, it } from 'vitest';
-import { deadEndLanding, landingScreen, linkedRatio, ratioText, reachCount } from './landing';
+import { deadEndLanding, landingScreen, linkedRatio, preferDataEntry, ratioText, reachCount } from './landing';
 
 const callout = (no: string, linked: boolean, ambiguous = false): AppCalloutLink =>
 	({
@@ -109,5 +109,19 @@ describe('막다른 메뉴 화면', () => {
 	it('지금 화면에서 갈 곳이 있거나 비율이 낮으면 그대로', () => {
 		expect(deadEndLanding('9.2', new Map([['9.5', 1]]), reach)).toBeNull();
 		expect(deadEndLanding('9.1', new Map([['9.2', 0.3]]), reach)).toBeNull();
+	});
+});
+
+describe('preferDataEntry', () => {
+	const ok = [{ focus: '9.2#2' }, { press: 'OK' as const }];
+	const typed = [{ focus: '9.2#1' }, { type: '@data:query', submit: true }];
+	it('지금 진입이 시험 데이터를 넣지 않으면 넣는 다른 진입 하나를', () => {
+		expect(preferDataEntry(ok, [typed])).toBe(typed);
+		expect(preferDataEntry('못 만듦', [typed])).toBe(typed);
+	});
+	it('지금 진입이 이미 넣거나, 넣는 다른 진입이 없거나 여럿이면 그대로', () => {
+		expect(preferDataEntry(typed, [ok])).toBe(typed);
+		expect(preferDataEntry(ok, ['못 만듦'])).toBe(ok);
+		expect(preferDataEntry(ok, [typed, [...typed]])).toBe(ok);
 	});
 });

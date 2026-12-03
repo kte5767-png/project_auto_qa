@@ -104,7 +104,8 @@ import type {
 	LayoutSignature,
 	NavCallout,
 	NavScreen,
-	OperationPlan
+	OperationPlan,
+	ScreenEdge
 } from '@auto-qa/planner';
 import type { SpecKey } from '@auto-qa/spec';
 import {
@@ -204,7 +205,7 @@ import { decodePng } from './png';
 import { menuEntry, menuItemById, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
 import { discoverMenu, discoveredEntry } from './menuDiscover';
 import { entryReportText, gradeEntry, truthDetectProbe } from './entryGrade';
-import { deadEndLanding, landingScreen, linkedRatio, ratioText, reachCount } from './landing';
+import { deadEndLanding, landingScreen, linkedRatio, preferDataEntry, ratioText, reachCount } from './landing';
 import type { EntryRow } from './entryGrade';
 import { DEFAULT_TIMING, parseCalloutRef } from './scenario';
 import type { ElementDef, EntryStep, Timing } from './scenario';
@@ -3386,19 +3387,35 @@ async function autoMain(
 					itemFrom = base;
 				}
 				const fromGraph = graphScreens.find((g) => g.screenId === itemFrom);
-				let made =
+				const fromId = item.from;
+				const entryOf = (edge: ScreenEdge): EntryStep[] | string =>
 					fromLink === undefined || fromSnap === undefined
 						? '앞 화면을 읽지 못함'
-						: edgeEntry(item.edge, {
+						: edgeEntry(edge, {
 								inputCallout: input,
 								hasQuery: query !== null,
 								...(itemFrom === item.from || itemFrom === null ? {} : { inputScreen: itemFrom }),
 								charLimit:
 									charLimitOf(fromGraph, input) ??
 									tcLimits.get(screen) ??
-									tcLimits.get(itemFrom ?? item.from) ??
+									tcLimits.get(itemFrom ?? fromId) ??
 									null
 							});
+				let made = entryOf(item.edge);
+				// 씨앗 없이: 같은 앞 화면에서 이 화면으로 오는 선이 여럿이면 사람이 준 시험 데이터(testData)를 넣는 길을 먼저 쓴다
+				// (추천 항목 OK 같은 다른 길은 결과 내용이 TC가 전제한 것과 달라질 수 있음, alternateEntry)
+				if (noSeed) {
+					const alt = preferDataEntry(
+						made,
+						graph.edges
+							.filter((e) => e !== item.edge && e.from === item.from && e.to === screen)
+							.map(entryOf)
+					);
+					if (alt !== made) {
+						made = alt;
+						note = `${note} → 같은 화면으로 오는 다른 선 중 시험 데이터를 넣는 길`;
+					}
+				}
 				if (itemFrom !== item.from && typeof made !== 'string')
 					note = `${note} → 가족 조건을 바탕 화면 ${itemFrom}의 입력란에서 만듦`;
 				// 같은 앞 화면에서 똑같은 진입을 이미 다른 화면이 쓰면 (조건이 다른 같은 가족 화면을 같은 글자로) 이 화면은 만들 수 없다
