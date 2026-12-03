@@ -204,6 +204,7 @@ import { decodePng } from './png';
 import { menuEntry, menuItemById, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
 import { discoverMenu, discoveredEntry } from './menuDiscover';
 import { entryReportText, gradeEntry, truthDetectProbe } from './entryGrade';
+import { landingScreen, linkedRatio, ratioText } from './landing';
 import type { EntryRow } from './entryGrade';
 import { DEFAULT_TIMING, parseCalloutRef } from './scenario';
 import type { ElementDef, EntryStep, Timing } from './scenario';
@@ -3479,6 +3480,35 @@ async function autoMain(
 				note += ` (주의: 앞 화면 ${from}과 보이는 요소가 같음 — 진입이 화면을 바꾸지 못했거나 이 실행 환경에서 같은 모습)`;
 				console.log(`    [주의] 앞 화면 ${from}과 보이는 요소가 같음`);
 			}
+			// 씨앗 없이 메뉴로 들어간 화면: 장 화면마다 콜아웃을 이어 보고 뚜렷이 더 잘 맞는 화면이 있으면 그 화면으로 본다 (landing.ts).
+			// 이 화면은 계획에서 빼 두어 그 화면에서 이동 지도로 다시 들어가게 한다
+			if (noSeed && item.source === 'menu') {
+				const ratios = new Map<string, number>();
+				for (const [id, n] of specNavs) {
+					if (!inChapter(id, values.screen) || n.callouts.length === 0 || links.has(id)) continue;
+					ratios.set(id, linkedRatio(linkScreenToApp(n, snap)));
+				}
+				console.log(`    메뉴로 들어간 화면 알아보기 (콜아웃 연결 비율): ${ratioText(ratios)}`);
+				const better = landingScreen(screen, ratios);
+				if (better !== null && !processed.has(better)) {
+					const at = plan.indexOf(item);
+					plan.splice(at + 1, 0, {
+						...item,
+						screen: better,
+						note: `${item.note} → 들어간 화면이 ${better}로 보임`
+					});
+					// 그 화면이 계획 뒤쪽에 이미 있으면(다른 길) 빼고 메뉴로 들어간 이 길을 쓴다
+					for (let k = plan.length - 1; k > at + 1; k--) if (plan[k]?.screen === better) plan.splice(k, 1);
+					planned.add(better);
+					planned.delete(screen);
+					processed.delete(screen);
+					extendPlan(graph, plan, planned, at + 1);
+					auto.screens = Object.fromEntries(Object.entries(auto.screens).filter(([id]) => id !== screen));
+					ctx.registry = buildRegistry(auto);
+					console.log(`    → ${better} 화면으로 봄 (${screen}은 그 화면에서 다시)`);
+					continue;
+				}
+			}
 			const link = linkScreenToApp(nav, snap);
 			// 가족 조건을 바탕 화면에서 만든 화면: 바탕 화면에 없는 이름의 애매한 콜아웃은 글자를 넣어 새로 나타난 후보로 (preferNew)
 			const baseSnap = itemFrom !== item.from && itemFrom !== null ? snaps.get(itemFrom) : undefined;
@@ -3716,7 +3746,8 @@ async function autoMain(
 			current: def.detect,
 			from,
 			fromDetect: from === null ? null : (auto.screens[from]?.detect ?? null),
-			given: noSeed ? null : (profile.screens[screen]?.detect ?? null)
+			given: noSeed ? null : (profile.screens[screen]?.detect ?? null),
+			noSeed
 		});
 		def.detect = settled.detect;
 		if (def.detect === PENDING_DETECT)

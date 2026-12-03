@@ -239,6 +239,8 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 
 ## 7. 작업 기록 (최신이 위)
 
+- 2026-12-03 Claude: 씨앗 없이 1차 측정(dab704c): 메뉴는 찾음(세로 7칸 중 시트 이름 6), Settings 6/16·틀린 Pass/Fail 0(씨앗 있을 때와 같음), Search 1/23(메뉴로 들어간 화면을 4.1로 둬서 이동 지도 선이 없음, 첫 화면 표시가 `:not(*)`로 남음). 고침: 메뉴로 들어간 뒤 장 화면마다 콜아웃 연결 비율을 재 뚜렷이 더 맞는 화면으로 봄(`landing.ts`), 씨앗 없으면 첫 화면도 고른 표시(`settleDetect` noSeed).
+
 - 2026-12-03 Claude: 씨앗 없는 자동 프로필 1차 (`feat/auto-profile-no-seed`) — `tc.ts --auto --no-seed`: 주어진 프로필은 정답으로만, 앱 주소·timing·testData만 가져옴. 첫 화면에서 시트 이름 글자 항목이 한 줄로 선 묶음을 메뉴로 찾아 진입(`menuDiscover.ts`). ① 진입 채점(정답 화면 표시가 보이는가, `entryGrade.ts`)을 자동 리포트·generality.txt에. `QA_NO_SEED=1`.
 
 - 2026-12-03 Claude: 판넬 기능 실제 구현 3 — 로컬 AI 해석·연결 보조(`--ai-assist`, `@auto-qa/llm` `askPicks`, `spikes/p0-8-e2e/aiAssist.ts`). 코드가 정하지 못한 곳만 보기 중에서 고르게 하고, 키 동작은 코드 추정과 같을 때만 확정, 연결은 코드 근접 후보 안·진입 경로 콜아웃 제외. PR #49 머지(교차 판정은 Search 불일치 0이라 방식 선택 보류, 기본 표시만).

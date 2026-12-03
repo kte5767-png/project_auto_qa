@@ -262,6 +262,10 @@ describe('화면 표시·입력란', () => {
 		expect(settleDetect(null, at).detect).toBe('.given');
 		expect(settleDetect(null, { ...at, given: null }).detect).toBe(':not(*)');
 		expect(settleDetect(shared, { ...at, current: '.seed', from: null }).detect).toBe('.seed');
+		// 씨앗 없이: 첫 화면이 탐색 중 표시(:not(*))뿐이면 고른 표시, 씨앗 표시가 있으면 그대로
+		expect(settleDetect(shared, { ...at, current: ':not(*)', from: null, noSeed: true }).detect).toBe('.cities');
+		expect(settleDetect(null, { ...at, current: ':not(*)', from: null, noSeed: true }).detect).toBe(':not(*)');
+		expect(settleDetect(shared, { ...at, current: ':not(*)', from: null }).detect).toBe(':not(*)');
 	});
 });
 

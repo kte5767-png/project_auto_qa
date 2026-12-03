@@ -375,9 +375,22 @@ export function chooseDetects(
  */
 export function settleDetect(
 	choice: DetectChoice | null,
-	at: { current: string; from: string | null; fromDetect: string | null; given: string | null }
+	at: {
+		current: string;
+		from: string | null;
+		fromDetect: string | null;
+		given: string | null;
+		/** 씨앗 없이: 첫 화면도 씨앗 표시가 없으므로(탐색 중 표시뿐) 화면끼리 비교해 고른 표시를 쓴다 */
+		noSeed?: boolean;
+	}
 ): { detect: string; note: string } {
-	if (at.from === null) return { detect: at.current, note: '첫 화면은 씨앗 표시를 씀' };
+	if (at.from === null) {
+		if (at.noSeed !== true || at.current !== PENDING_DETECT)
+			return { detect: at.current, note: '첫 화면은 씨앗 표시를 씀' };
+		return choice === null
+			? { detect: at.current, note: '고르지 못함' }
+			: { detect: choice.selector, note: '첫 화면 (씨앗 없음): 화면끼리 비교해 고른 표시' };
+	}
 	if (choice !== null && at.fromDetect !== null && choice.sharedWith.includes(at.from))
 		return { detect: at.fromDetect, note: `앞 화면 ${at.from}과 구별되지 않아 앞 화면 표시를 함께 씀` };
 	if (choice !== null) return { detect: choice.selector, note: '' };
