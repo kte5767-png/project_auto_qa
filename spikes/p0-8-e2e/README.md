@@ -264,6 +264,15 @@ pnpm spike:tc-run --score out/tc-<시각>/result.json --truth <QA 결과.xlsx> [
 - 결과: 단계마다 `cross`(일치·불일치·판단 불가·못 물음, 조건별 AI 답·신뢰도·근거), `result.json`의 `cross` 요약. DB(`run_steps.cross_check`·`cross_status`, `runs.cross_summary`)·웹 결과·보고서·이력에 표시
 - 시간: gemma4:e4b 조건 하나 약 17~19초(모델 올린 뒤, 처음 올리기 약 200초, 사용자 PC 12-03). 시간 예산을 넘기면 남은 조건은 "못 물음"
 
+### 로컬 AI 해석·연결 보조 (`--ai-assist`, D-045 · 결정 초안 D-055)
+
+코드가 정하지 못한 곳만 로컬 모델(Ollama, 이 PC 안)에 **코드가 만든 보기 중 하나 고르기**로 묻습니다(`@auto-qa/llm` `askPicks`, 스키마 enum으로 보기 id나 "none"만, 온도 0·고정 seed). 답을 쓸지는 코드가 정합니다.
+
+- **TC 해석** (TC 실행, 브라우저 열기 전): 키 동작 문장("[▼] … 이동")의 대상을 이름으로 정하지 못해 코드가 키 방향으로 추정한 곳만. AI가 고른 콜아웃이 **코드 추정과 같을 때만** 확정(추정 표시를 떼고 그 콜아웃으로 판정), 다르면 그대로 두고 의견만 `report.md`·`result.json`(`assist`)에
+- **요소 연결** (`--auto`·`--link`, 브라우저를 닫은 뒤): 점수 1·2위가 비슷해 "애매함"인 콜아웃만, 코드 근접 후보(점수 차가 `ambiguityMargin` 안) 중에서. 고른 후보가 하나·안정적인 선택자로 정해질 때만 바꾸고, **진입 경로가 쓰는 콜아웃은 바꾸지 않음**. 바뀐 콜아웃은 다시 채점해 `auto-report.md`·`link-report.md`의 "로컬 AI 연결 보조"에
+- `generality.sh`는 `QA_AI_ASSIST=1`, 웹 새 검수 화면은 "로컬 AI 해석 보조"
+- 신뢰도 기준 `DEFAULT_PICK_OPTIONS.minConfidence` 0.6, 마지막 질문 뒤 모델을 내림(`unloadAfter`)
+
 ### 막힌 곳 (층별)
 
 `report.md`와 콘솔 끝에 Pass가 아닌 단계를 어디서 막혔는지로 나눠 셉니다: 콜아웃 표시 없는 단계 · 진입 경로 없음 · 요소 대응 없음 · 진입 실패(환경·데이터) · TV에서만 확인 · 검사 종류 없음 · 문장 해석 애매 · Fail. 일치율을 올릴 곳을 층별로 보기 위한 집계이고 판정과는 무관합니다.

@@ -196,6 +196,8 @@ export interface Settings {
 	aiModel?: string;
 	/** 코드와 AI가 다를 때: mark = 판정은 코드대로 표시만, review = 일치 시에만 확정 */
 	aiOnDisagree?: 'mark' | 'review';
+	/** 코드가 정하지 못한 키 동작 대상만 로컬 AI에 묻고, 코드 추정과 같을 때만 확정 */
+	aiAssist?: boolean;
 }
 
 /** 이 화면(웹 서버)에서 띄운 검수 프로세스 */

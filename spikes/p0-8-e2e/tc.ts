@@ -39,7 +39,15 @@ import {
 	sampleMotion,
 	takeFingerprint
 } from '@auto-qa/focus';
-import type { Corner, DomSnapshot, MotionSample, Observation, ObservedTarget, ScreenFingerprint } from '@auto-qa/focus';
+import type {
+	Corner,
+	DomSnapshot,
+	MotionSample,
+	Observation,
+	ObservedTarget,
+	ScreenFingerprint,
+	SnapshotProbe
+} from '@auto-qa/focus';
 import {
 	VERDICT_LABEL,
 	aggregateStep,
@@ -146,7 +154,9 @@ import {
 import type { LinkRow } from './linkReport';
 import { GRAPH_REPORT_FORMAT, gradeGraph, graphReportText, profileMoves, summarizeGraph } from './graphReport';
 import { DEFAULT_LIVE_OPTIONS, LiveReporter, isRunId } from './live';
-import { OllamaClient } from '@auto-qa/llm';
+import { ASSIST_PROMPT_VERSION, askPicks, DEFAULT_PICK_OPTIONS, OllamaClient } from '@auto-qa/llm';
+import { applyLinkPick, applyTargetPicks, entryRefs, linkJob, targetTasks } from './aiAssist';
+import type { LinkJob } from './aiAssist';
 import { crossCheckSteps, crossRunText, DEFAULT_CROSS_RUN, stepsUnder } from './crossCheck';
 import type { CrossRunSummary } from './crossCheck';
 import {
@@ -242,10 +252,68 @@ const { values, positionals } = parseArgs({
 		/** 교차 확인에 쓸 최대 시간 (분). 넘기면 남은 조건은 묻지 않는다 */
 		'ai-budget-min': { type: 'string', default: String(DEFAULT_CROSS_RUN.budgetMs / 60_000) },
 		/** 코드와 AI가 다를 때: mark = 판정은 코드대로 표시만, review = 일치 시에만 확정(불일치면 확인 필요) */
-		'ai-on-disagree': { type: 'string', default: DEFAULT_CROSS_RUN.onDisagree }
+		'ai-on-disagree': { type: 'string', default: DEFAULT_CROSS_RUN.onDisagree },
+		/**
+		 * 로컬 AI로 TC 해석·요소 연결 보조 (결정 초안 D-055): 코드가 정하지 못한 곳만 보기 중에서 고르게 한다.
+		 * TC 실행: 키 동작 문장의 대상을 코드가 키 방향으로 추정한 곳(코드 추정과 같을 때만 확정, 브라우저 열기 전).
+		 * --auto·--link: 점수가 비슷해 애매한 콜아웃 연결(코드 근접 후보 안에서, 브라우저를 닫은 뒤)
+		 */
+		'ai-assist': { type: 'boolean', default: false }
 	}
 });
 const cwd = process.env['INIT_CWD'] ?? process.cwd();
+
+/** 이 PC의 Ollama (--ai-host, 없으면 .env OLLAMA_HOST, 기본 127.0.0.1:11434). OllamaClient는 로컬 주소만 받는다 */
+function localAi(): OllamaClient {
+	const host = values['ai-host'] ?? process.env['OLLAMA_HOST'] ?? '127.0.0.1:11434';
+	return new OllamaClient({ host: /^https?:\/\//.test(host) ? host : `http://${host}` });
+}
+
+const pickOptions = (): typeof DEFAULT_PICK_OPTIONS => ({ ...DEFAULT_PICK_OPTIONS, model: values['ai-model'] });
+
+/** 화면 하나의 채점 재료 (AI가 연결을 바꾸면 그 콜아웃만 다시 채점) */
+interface Grading {
+	nav: NavScreen;
+	snap: DomSnapshot;
+	again: DomSnapshot | null;
+	probes: SnapshotProbe[];
+}
+
+/** 바뀐 콜아웃 한 줄만 다시 채점해 rows에서 바꾼다 (다시 읽은 화면은 예전 선택자로 찍은 것이라 검증 칸은 비움) */
+function regrade(rows: LinkRow[], job: LinkJob, link: AppCalloutLink, g: Grading): void {
+	const [row] = gradeScreen(job.screen, { screenId: job.screen, callouts: [link] }, g.snap, null, g.probes);
+	const at = rows.findIndex((r) => r.screen === job.screen && r.no === job.no);
+	if (row !== undefined && at >= 0) rows[at] = row;
+}
+
+/** 애매한 콜아웃 연결을 로컬 AI에게 코드 근접 후보 중에서 고르게 한다 (브라우저를 닫은 뒤). 바꾼 연결과 기록 줄을 돌려준다 */
+async function assistLinks(
+	jobs: readonly LinkJob[],
+	current: (job: LinkJob) => AppCalloutLink | undefined,
+	snapOf: (screen: string) => DomSnapshot | undefined
+): Promise<{ changed: { job: LinkJob; link: AppCalloutLink }[]; notes: string[] }> {
+	if (jobs.length === 0)
+		return { changed: [], notes: ['- 물을 콜아웃 없음 (애매한 연결이 없거나 진입 경로가 쓰는 콜아웃)'] };
+	console.log(`\n로컬 AI 연결 보조 (${values['ai-model']}): 애매한 콜아웃 ${jobs.length}개`);
+	const picks = await askPicks(
+		localAi(),
+		jobs.map((j) => j.task),
+		pickOptions()
+	);
+	const changed: { job: LinkJob; link: AppCalloutLink }[] = [];
+	const notes: string[] = [];
+	for (const [i, job] of jobs.entries()) {
+		const link = current(job);
+		const snap = snapOf(job.screen);
+		const pick = picks[i];
+		if (link === undefined || snap === undefined || pick === undefined) continue;
+		const r = applyLinkPick(job, link, pick, snap);
+		notes.push(`- ${r.note}`);
+		console.log(`  ${r.note}`);
+		if (r.changed) changed.push({ job, link: r.link });
+	}
+	return { changed, notes };
+}
 /** 저장소 루트 (.env·.data가 있는 곳) */
 const ROOT = resolve(import.meta.dirname, '../..');
 
@@ -2883,6 +2951,7 @@ async function linkMain(
 	const rows: LinkRow[] = [];
 	const links: AppScreenLink[] = [];
 	const errors: string[] = [];
+	const grading = new Map<string, Grading>();
 	const focusables = runner.reset.fingerprint.focusables;
 	try {
 		for (const screen of Object.keys(profile.screens)) {
@@ -2912,6 +2981,7 @@ async function linkMain(
 			}
 			rows.push(...graded);
 			links.push(link);
+			grading.set(screen, { nav, snap, again, probes });
 			await writeFile(join(out, 'snapshots', `${screen}.json`), `${JSON.stringify(snap)}\n`);
 			await writeFile(join(out, 'snapshots', `${screen}.png`), await driver.screenshot());
 		}
@@ -2920,7 +2990,32 @@ async function linkMain(
 		await host.close();
 		await live.finish(true);
 	}
-	const text = linkReportText(rows, errors);
+	// 로컬 AI 연결 보조 (--ai-assist): 애매한 콜아웃만, 코드 근접 후보 중에서 (브라우저를 닫은 뒤)
+	const assisted = values['ai-assist']
+		? await assistLinks(
+				links.flatMap((l) => {
+					const g = grading.get(l.screenId ?? '');
+					return g === undefined
+						? []
+						: l.callouts.flatMap((c) => linkJob(l.screenId ?? '', g.nav, c, g.snap) ?? []);
+				}),
+				(j) => links.find((l) => l.screenId === j.screen)?.callouts.find((c) => c.no === j.no),
+				(screen) => grading.get(screen)?.snap
+			)
+		: null;
+	for (const { job, link } of assisted?.changed ?? []) {
+		const screenLink = links.find((l) => l.screenId === job.screen);
+		const g = grading.get(job.screen);
+		if (screenLink === undefined || g === undefined) continue;
+		screenLink.callouts = screenLink.callouts.map((c) => (c.no === job.no ? link : c));
+		regrade(rows, job, link, g);
+	}
+	const text = [
+		...linkReportText(rows, errors),
+		...(assisted === null
+			? []
+			: ['', `## 로컬 AI 연결 보조 (${values['ai-model']}, ${ASSIST_PROMPT_VERSION})`, '', ...assisted.notes])
+	];
 	console.log(`\n${text.slice(0, 5).join('\n')}`);
 	await writeFile(join(out, 'link-report.md'), `${text.join('\n')}\n`);
 	await writeFile(
@@ -3160,6 +3255,7 @@ async function autoMain(
 	const rows: LinkRow[] = [];
 	const links = new Map<string, AppScreenLink>();
 	const snaps = new Map<string, DomSnapshot>();
+	const grading = new Map<string, Grading>();
 	const done: { item: AutoPlanItem; source: string; note: string }[] = [];
 	const errors: string[] = [];
 	const revealed: string[] = [];
@@ -3340,6 +3436,7 @@ async function autoMain(
 			}
 			const again = await takeDomSnapshot(driver, { probes: autoProbes(link) });
 			const graded = gradeScreen(screen, link, snap, again, probes);
+			grading.set(screen, { nav, snap, again, probes });
 			for (const r of graded) {
 				console.log(`    ${calloutMark(r.no)} ${r.name ?? ''} → ${r.grade} ${r.auto?.selector ?? '-'}`);
 			}
@@ -3516,6 +3613,32 @@ async function autoMain(
 		await host.close();
 		await live.finish(true);
 	}
+	// 로컬 AI 연결 보조 (--ai-assist): 애매한 콜아웃만, 코드 근접 후보 중에서 (브라우저를 닫은 뒤).
+	// 진입 경로가 쓰는 콜아웃은 코드가 들어가 확인했으므로 바꾸지 않는다
+	const refs = entryRefs(auto.screens);
+	const assisted = values['ai-assist']
+		? await assistLinks(
+				[...links].flatMap(([screen, l]) => {
+					const g = grading.get(screen);
+					if (g === undefined) return [];
+					return l.callouts.flatMap((c) =>
+						refs.has(`${screen}#${c.no}`) ? [] : (linkJob(screen, g.nav, c, g.snap) ?? [])
+					);
+				}),
+				(j) => links.get(j.screen)?.callouts.find((c) => c.no === j.no),
+				(screen) => grading.get(screen)?.snap
+			)
+		: null;
+	for (const { job, link } of assisted?.changed ?? []) {
+		const screenLink = links.get(job.screen);
+		const g = grading.get(job.screen);
+		const def = auto.screens[job.screen];
+		if (screenLink === undefined || g === undefined || def === undefined) continue;
+		screenLink.callouts = screenLink.callouts.map((c) => (c.no === job.no ? link : c));
+		regrade(rows, job, link, g);
+		const draft = draftCallouts([{ screenId: job.screen, callouts: [link] }])[job.screen]?.[job.no];
+		if (draft !== undefined) def.callouts = { ...def.callouts, [job.no]: draft };
+	}
 	// 화면 표시: 화면끼리 비교. 첫 화면은 씨앗 표시를 그대로 두고(처음 화면을 알아보는 값) 고른 것은 리포트에만
 	const detects = chooseDetects(snaps, links);
 	const detectRows: string[] = [];
@@ -3563,6 +3686,9 @@ async function autoMain(
 		...(errors.length === 0 ? [] : ['', '## 못 들어간 화면', '', ...errors.map((e) => `- ${e}`)]),
 		...(revealed.length === 0 ? [] : ['', '## 화면을 움직여 다시 찾은 콜아웃', '', ...revealed]),
 		...(shared.length === 0 ? [] : ['', '## 다른 콜아웃과 같은 요소라 고르지 않은 콜아웃', '', ...shared]),
+		...(assisted === null
+			? []
+			: ['', `## 로컬 AI 연결 보조 (${values['ai-model']}, ${ASSIST_PROMPT_VERSION})`, '', ...assisted.notes]),
 		'',
 		...linkReportText(rows, [])
 	];
@@ -3696,6 +3822,23 @@ async function main(): Promise<void> {
 		keyMaps.set(screen, actions);
 	}
 	addCalloutNames(registry, navs);
+	// 로컬 AI 해석 보조 (--ai-assist): 키 동작 문장의 대상을 코드가 키 방향으로 추정한 곳만 묻고, 같을 때만 확정 (브라우저 열기 전)
+	let assist: { model: string; prompt: string; asked: number; confirmed: string[]; kept: string[] } | null = null;
+	if (values['ai-assist']) {
+		const tasks = targetTasks(keyMaps, navs);
+		console.log(`로컬 AI 해석 보조 (${values['ai-model']}): 키 방향으로 추정한 동작 ${tasks.length}개`);
+		const picks = await askPicks(localAi(), tasks, pickOptions());
+		const applied = applyTargetPicks(keyMaps, picks);
+		for (const [screen, actions] of applied.keyMaps) keyMaps.set(screen, actions);
+		for (const line of [...applied.confirmed.map((t) => `확정 ${t}`), ...applied.kept]) console.log(`  ${line}`);
+		assist = {
+			model: values['ai-model'],
+			prompt: ASSIST_PROMPT_VERSION,
+			asked: tasks.length,
+			confirmed: applied.confirmed,
+			kept: applied.kept
+		};
+	}
 	const only = values.only === undefined ? null : new Set(values.only.split(',').map((x) => x.trim()));
 	const prefix = values.screen;
 	const selected: [TcCase, TcStep][] = [];
@@ -3806,8 +3949,7 @@ async function main(): Promise<void> {
 				throw new Error('--ai-on-disagree는 mark(표시만) 또는 review(불일치면 확인 필요)입니다');
 			const budgetMin = Number(values['ai-budget-min']);
 			if (!Number.isFinite(budgetMin) || budgetMin <= 0) throw new Error('--ai-budget-min은 0보다 큰 분입니다');
-			const host = values['ai-host'] ?? process.env['OLLAMA_HOST'] ?? '127.0.0.1:11434';
-			const client = new OllamaClient({ host: /^https?:\/\//.test(host) ? host : `http://${host}` });
+			const client = localAi();
 			live.phase('로컬 AI 교차 확인 준비 중');
 			const r = await crossCheckSteps(
 				steps,
@@ -3837,7 +3979,19 @@ async function main(): Promise<void> {
 		live.phase('리포트 쓰는 중');
 		await writeFile(
 			join(out, 'report.md'),
-			report(profile, url, basename(tcPath), steps, sc, det) + (cmp.length > 0 ? `\n${cmp.join('\n')}` : '')
+			report(profile, url, basename(tcPath), steps, sc, det) +
+				(cmp.length > 0 ? `\n${cmp.join('\n')}` : '') +
+				(assist === null
+					? ''
+					: [
+							'',
+							`## 로컬 AI 해석 보조 (${assist.model}, ${assist.prompt})`,
+							'',
+							`- 키 방향으로 추정한 동작 ${assist.asked}개 물음 — 같게 봐 확정 ${assist.confirmed.length}, 추정 그대로 ${assist.kept.length}`,
+							...assist.confirmed.map((t) => `- 확정 ${t}`),
+							...assist.kept.map((t) => `- ${t}`),
+							''
+						].join('\n'))
 		);
 		// 결과·이력 DB(@auto-qa/db)가 이 파일을 읽어 저장한다: 대상·시각·단계별 막힌 곳 층·사람 판정 비교도 함께
 		const saved = {
@@ -3851,6 +4005,7 @@ async function main(): Promise<void> {
 			finishedAt: new Date().toISOString(),
 			steps: steps.map((s) => ({ ...s, layer: layerOf(s) })),
 			cross,
+			assist,
 			score:
 				sc === null || values.truth === undefined
 					? null

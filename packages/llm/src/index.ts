@@ -30,3 +30,13 @@ export type {
 export { compareModels, DEFAULT_COMPARE_OPTIONS, rankModels, summarize } from './bench/compare';
 export type { ReportMeta } from './bench/report';
 export { renderReport } from './bench/report';
+export type { AiPick, PickOption, PickOptions, PickTask } from './assist';
+export {
+	askPicks,
+	ASSIST_PROMPT_VERSION,
+	DEFAULT_PICK_OPTIONS,
+	NONE_CHOICE,
+	parsePick,
+	pickMessages,
+	pickSchema
+} from './assist';
