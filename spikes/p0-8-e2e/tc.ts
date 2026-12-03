@@ -136,6 +136,7 @@ import {
 	target,
 	viewOptions
 } from './common';
+import { consequenceVerdict } from './consequence';
 import { reachWithRetry } from './reachRetry';
 import { parseSheetList, selectSteps } from './selectSteps';
 import type { TcKeyTexts, Trail } from './common';
@@ -874,44 +875,9 @@ async function checkToggleConsequences(
 					out.push(res(clause, check, 'needs-review', `${where}: ${v}`));
 				} else if (typeof b === 'string' || b === undefined) {
 					out.push(res(clause, check, 'needs-review', `${where}: 기준을 보지 못함 (${b ?? '없음'})`));
-				} else if (!c.shown) {
-					if (b.visible === 0) {
-						out.push(
-							res(
-								clause,
-								check,
-								'needs-review',
-								`${where}: 바꾸기 전에도 보이지 않아 상태의 효과를 알 수 없음`
-							)
-						);
-					} else {
-						out.push(
-							v.visible === 0
-								? res(clause, check, 'pass', `${where} 안 보임 (바꾸기 전 ${b.visible}개)`)
-								: res(clause, check, 'fail', `${where}이(가) 보임 (${v.visible}개) — 없어야 함`)
-						);
-					}
-				} else if (c.ifBefore && b.visible === 0) {
-					out.push(res(clause, check, null, `${where}: 바꾸기 전 기록이 없어 해당 없음`));
-				} else if (v.visible === 0) {
-					out.push(res(clause, check, 'fail', `${where}이(가) 보이지 않음`));
 				} else {
-					const missing = c.ifBefore ? b.texts.filter((x) => !v.texts.includes(x)) : [];
-					out.push(
-						missing.length === 0
-							? res(
-									clause,
-									check,
-									'pass',
-									`${where} 보임 (${v.visible}개${c.ifBefore ? ', 이전 기록 그대로' : ''})`
-								)
-							: res(
-									clause,
-									check,
-									'fail',
-									`${where}에 이전 기록이 없음: ${missing.slice(0, 3).join(', ')}`
-								)
-					);
+					const r = consequenceVerdict(c, b, v, where);
+					out.push(res(clause, check, r.verdict, r.explanation));
 				}
 			}
 		}
