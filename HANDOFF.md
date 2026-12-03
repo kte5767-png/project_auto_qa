@@ -208,7 +208,7 @@
 ## 5. 환경 (사용자 PC, Windows)
 
 - 폴더: `C:\Users\twin\Documents\project_auto_qa` = **시연 폴더(8093)** — 코드 갱신·브랜치 전환 금지. 개발·실행은 `project_auto_qa-link`(이 브랜치), 개발용 웹 UI는 `project_auto_qa-dev`(8094).
-- Node: fnm. QA 도구는 Node 22 (`fnm use 22`, Git Bash에서는 `export PATH="$APPDATA/fnm/node-versions/v22.23.5/installation:$PATH"`). 대상 앱은 Node 16.
+- Node: fnm. QA 도구는 Node 22 (`fnm use 22`, Git Bash에서는 `export PATH="$(cygpath -u "$APPDATA")/fnm/node-versions/v22.23.5/installation:$PATH"` — `generality.sh`는 스스로 맞춤). 대상 앱은 Node 16.
 - 대상 앱: `C:\travelplus_app\lg_travel_service_app`에서 `npm run serve`(Node 16) → http://localhost:8091. 백엔드·DB는 외부.
 - 자료(커밋 안 함): TC 원본 `Downloads\TravelPlus_앱_TC_v2.0.3.xlsx`(실행할 땐 `TC_testNN.xlsx`로 복사해서), 정답 `Downloads\TravelPlus_앱_QA_결과보고서_v2.0.3.xlsx`, 씨앗 프로필 `Downloads\profile-d.local.json`, 화면설계서 전체 `project_auto_qa\spikes\p0-8-e2e\ux\`, 부분 `...\spec\`.
 - `git config core.autocrlf=true`라 `pnpm format`(prettier --check)은 모든 파일을 CRLF로 잡는다. 바뀐 파일만 `npx prettier --check --end-of-line auto <파일>`로 확인. CI(리눅스)는 정상.
