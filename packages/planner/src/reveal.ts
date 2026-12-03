@@ -70,7 +70,7 @@ export function revealKey(from: Rect, to: Rect): RemoteKey {
 
 /**
  * 화면을 움직인 뒤 스냅숏에서 다시 찾은 연결을 받아들일지: 애매하지 않고, 선택자가 그 요소 하나만·안정적으로 가리키며,
- * 처음 스냅숏에는 없던 요소여야 한다 (처음부터 있던 요소를 다시 고른 것이면 새로 나타난 것이 아니다). 아니면 null
+ * 처음 스냅숏 화면에 보이지 않던 요소여야 한다 (처음부터 보이던 요소를 다시 고른 것이면 새로 나타난 것이 아니다). 아니면 null
  */
 export function revealedLink(
 	callout: NavCallout,
@@ -80,7 +80,25 @@ export function revealedLink(
 ): AppCalloutLink | null {
 	const link = linkCalloutToApp(callout, after, options);
 	const s = link.selector;
-	const isNew = (css: string): boolean => (matchSelector(before, css) ?? [null]).length === 0;
+	// 새로 나타남 = 처음 화면에 보이지 않던 요소: DOM에 없었거나, 있어도 화면 밖(긴 페이지 아래)·크기 0이었던 것.
+	// "맨 위로" 버튼은 처음부터 DOM에 있고 페이지 아래 화면 밖에 있다가 내려가면 보인다
+	const vp = before.viewport;
+	const inView = (i: number): boolean => {
+		const r = before.nodes[i]?.rect;
+		return (
+			r !== undefined &&
+			r.width > 0 &&
+			r.height > 0 &&
+			r.x < vp.width &&
+			r.y < vp.height &&
+			r.x + r.width > 0 &&
+			r.y + r.height > 0
+		);
+	};
+	const isNew = (css: string): boolean => {
+		const hits = matchSelector(before, css);
+		return hits !== null && !hits.some(inView);
+	};
 	if (link.best !== null && s !== null && !link.ambiguous && s.unique && s.stable && isNew(s.selector)) {
 		return { ...link, reason: `${link.reason}, 화면을 움직여 새로 나타난 요소` };
 	}

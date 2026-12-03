@@ -234,6 +234,8 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 
 ## 7. 작업 기록 (최신이 위)
 
+- 2026-12-04 Claude: 2차 측정(1dc1555) Search 18/23·Settings 7/16, 틀린 Pass/Fail 모두 0, 틀린 TC 16/16. Search!10 Marquee가 흔들림(앱은 약 1초에 시작, TC 2초 — 한 시점만 재서 실행마다 달라짐) → 시작 시각을 계속 재어 찾고 허용 오차(`timing.motionStartToleranceMs`, 기본 0.5초)로 비교(`marquee.ts`). Search!24(4.2 ⑥ Back to Top): 사용자 지적 — 버튼은 페이지 아래 화면 밖(y 1146 > 1080)에 처음부터 DOM에 있어 "새로 나타남"(DOM에 없던 것)에서 빠졌다. "새로 나타남"을 "처음 화면에 보이지 않던 것"으로 바꿈(`@auto-qa/planner` reveal.ts). 11-27 "24는 Fail"은 이 버그 때문에 잘못 내린 결론일 수 있음.
+
 - 2026-12-03 Claude: VKB 판정 PC 측정(b4f25ba): Search 18/23 — Search!3 새로 Pass, Search!9 틀린 Fail(“포커스 시 호출되지 않고”: 메뉴 진입 직후 입력란이 이미 입력 상태라 키보드가 닫힌 4.2 상태가 아님). 고침: OK 전 상태가 조건과 다르면 만들지 못한 것으로 보고 확인 불가(null). 근본은 4.2(VKB 닫힘) 진입이 키보드를 닫지 않는 것 — 다음 과제. Settings 30·31 틀린 Fail은 씨앗 없는 3차와 같은 흔들림(7.3.x detect가 backBtn으로 잡힘, 늦게 오는 목록) — 이번 수정과 무관, 재현성 과제.
 
 - 2026-12-03 Claude: 사용자 지시(22:03 KST, 곧 시연) — Search 완성 먼저, 가상 키보드 단계는 모두 Pass가 나와야 함. VKB 호출 조건을 "TV에서만"으로 넘기지 않고 판정: webOS는 입력란이 DOM 포커스를 받아 글자 입력 상태가 되면 VKB를 띄우므로 그 상태(`textFieldScript('read').editable`)로 본다(`keyboard.ts`): 진입 시 호출 → 지금 상태, OK 누를 경우 호출 → OK 뒤 상태, "포커스 시 호출되지 않고 OK 눌러야" → 전·후 둘 다, 재생 후 Back으로 돌아온 경우 → 확인 불가. "VKB 정책을 따름"(참조) → 입력란이 플랫폼 VKB를 쓰는 입력 상태면 Pass(정책 문서 내용은 보지 않음). Search!7(4.1.1 VKB 자동 완성)은 플랫폼 키보드가 그리는 목록이라 브라우저에서 판정 불가(TV 필요).
