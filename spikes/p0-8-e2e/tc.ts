@@ -800,6 +800,19 @@ async function checkToggleConsequences(
 		if (e !== null) return `${t.view} 화면에 가지 못함: ${e}`;
 		return target(await runner.observeAs(t.screen), t.element) ?? `${t.element}을(를) 관찰하지 않음`;
 	};
+	// 상태를 바꾼 뒤의 결과는 늦게 그려지거나(저장된 기록을 불러옴) 늦게 사라질 수 있다. 판정이 바뀔 수 있는 쪽으로
+	// 정해진 시간까지 기다려 본다: 지금 안 보이면 나타나는지, 없어야 하는데 보이면 사라지는지 (바뀌면 바로 끝남, 고정 대기 아님).
+	// 보여야 하고 이미 보이면 기다리지 않는다
+	const settle = async (t: ConsequenceTarget, v: ObservedTarget, shown: boolean): Promise<ObservedTarget> => {
+		const shownNow = v.visible > 0;
+		if (shown && shownNow) return v;
+		const o = await runner.untilAs(
+			t.screen,
+			(x) => (target(x, t.element)?.visible ?? 0) > 0 !== shownNow,
+			ctx.timing.consequenceWaitMs
+		);
+		return o === null ? v : (target(o, t.element) ?? v);
+	};
 	// 처음 상태(되돌릴 상태)와 지금 상태
 	const st: { original: ToggleState | null; current: ToggleState | null } = { original: null, current: null };
 	const setState = async (want: ToggleState): Promise<string | null> => {
@@ -846,7 +859,11 @@ async function checkToggleConsequences(
 			for (const r of group) {
 				const { clause, check, c, t, note } = r;
 				const b = base.get(t.element);
-				const v = seen.get(t.element) ?? (await look(t, true));
+				let v = seen.get(t.element);
+				if (v === undefined) {
+					v = await look(t, true);
+					if (typeof v !== 'string') v = await settle(t, v, c.shown);
+				}
 				seen.set(t.element, v);
 				const where = `${STATE_LABEL[state]}에서 ${t.element}${note}`;
 				if (runner.opens !== opens) {
@@ -1548,6 +1565,11 @@ class Runner {
 	/** 다른 화면의 요소로 지금 화면을 한 번 본다 (그 화면 콜아웃에 포커스가 있는지 — 화면 전환 판정용) */
 	async observeAs(screen: string): Promise<Observation> {
 		return this.newSession(screen).observe();
+	}
+
+	/** 다른 화면의 요소로 조건이 맞을 때까지 본다 (최대 timeoutMs). 끝내 안 맞으면 null */
+	async untilAs(screen: string, test: (o: Observation) => boolean, timeoutMs: number): Promise<Observation | null> {
+		return this.newSession(screen).until(test, timeoutMs);
 	}
 
 	private newSession(screen: string): Session {

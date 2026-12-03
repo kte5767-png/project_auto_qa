@@ -94,6 +94,11 @@ export interface Timing {
 	 * "보이지 않음" Fail이 남고 뒤 키 확인만 닿는 어긋남을 막는다 (0 = 다시 시도 안 함)
 	 */
 	reachRetries: number;
+	/**
+	 * 켜고 끈 상태에 따른 결과(최근 검색어 영역 등)를 볼 때, 대상이 늦게 그려지거나 늦게 사라지는 것을 기다리는 최대 시간 (ms).
+	 * 보여야 하면 나타나는 즉시, 없어야 하면 이 시간 동안 나타나지 않는지 본다 (고정 대기 아님)
+	 */
+	consequenceWaitMs: number;
 	/** 포커스 없는 층(종료 토스트 등)이 사라지기를 기다리는 최대 시간 (ms) */
 	toastWaitMs: number;
 	/** 선택(OK) 뒤 화면·포커스가 바뀌기를 기다리는 최대 시간 (ms). 바뀌면 바로 끝난다 (고정 대기 아님) */
@@ -121,6 +126,7 @@ export const DEFAULT_TIMING: Timing = {
 	submitAfterTypingMs: 2000,
 	maxResetKeys: 12,
 	reachRetries: 1,
+	consequenceWaitMs: 5000,
 	toastWaitMs: 4000,
 	transitionWaitMs: 8000,
 	motionWaitMs: 2000,

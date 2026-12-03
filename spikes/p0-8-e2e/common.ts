@@ -610,13 +610,26 @@ export function checkSpecMove(
 	if (!exp.ok) return result(clause, 'key', null, `${exp.reason}${specNote}`);
 
 	let want: [string, ElementDef] | undefined;
-	if (exp.target.kind === 'same') want = from;
+	// 이름을 같은 콜아웃의 항목으로 읽었는데(목업 글자에 그 낱말이 있음) 누르기 전 요소가 목록이 아니면 항목일 수 없다.
+	// 그 이름은 다른 요소를 가리킨다: 콜아웃이 팝업 전체 하나뿐이면 목업 제목 속 낱말로 읽힌 버튼 이름은 팝업을 연
+	// 앞 화면 버튼일 수 있다 (Search!34, 4.4 → 4.2 ⑤). 아래 이름 찾기로 넘긴다 (자신은 빼고, 못 찾으면 정하지 않음)
+	const itemOfSingle =
+		exp.target.kind === 'same' &&
+		exp.itemName !== null &&
+		(exp.item === 'next' || exp.item === 'prev') &&
+		(prev === undefined || prev.itemCount <= 1);
+	if (exp.target.kind === 'same' && !itemOfSingle) want = from;
 	else if (exp.target.kind === 'callout') {
 		const no = exp.target.no;
 		want = entries.find(([, e]) => e.callout === `${ref.screen}#${no}`);
 		if (want === undefined) return result(clause, 'key', null, `${ref.screen} ${no}번 콜아웃에 대응된 요소가 없음`);
 	} else {
-		const name = exp.target.kind === 'element' ? exp.target.name : exp.target.to;
+		const name =
+			exp.target.kind === 'element'
+				? exp.target.name
+				: exp.target.kind === 'leave'
+					? exp.target.to
+					: (exp.itemName ?? '');
 		// 이름으로 가리킨 이동 대상은 누르기 전 요소 자신이 아니다 (그 자리에 남는 것은 "동작 없음").
 		// 4.4 팝업 "Search Option"의 "[▲] "Option" 버튼"은 팝업을 연 4.2 ⑤ "Search Option 메뉴"다 (Search!34)
 		const scope = Object.entries(nameScope).filter(([n]) => n !== fromName);
