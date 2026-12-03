@@ -137,6 +137,7 @@ import {
 	viewOptions
 } from './common';
 import { reachWithRetry } from './reachRetry';
+import { parseSheetList, selectSteps } from './selectSteps';
 import type { TcKeyTexts, Trail } from './common';
 import { BrowserHost, WebOsHost } from './host';
 import { exceptionCallouts, matchTitle, sameData, stepTestData, titlePattern } from './stepData';
@@ -211,8 +212,10 @@ const { values, positionals } = parseArgs({
 		 * 목업 배치와 맞춰 찾는다. 없으면 --spec 파일에 그림이 있을 때만
 		 */
 		'spec-images': { type: 'string', multiple: true, default: [] },
-		/** 화면설계서 번호 앞부분 (기본 4 = 4.x) */
+		/** 화면설계서 번호 앞부분 (기본 4 = 4.x). TC 실행에서 --sheet를 주면 쓰지 않는다 */
 		screen: { type: 'string', default: '4' },
+		/** 이 시트들의 자동 대상 단계만 (쉼표로 구분, 예: Search,Settings). 웹 "검수할 시트" */
+		sheet: { type: 'string' },
 		/** 이 단계만 (예: Search!9,Search!10) */
 		only: { type: 'string' },
 		url: { type: 'string' },
@@ -3857,18 +3860,10 @@ async function main(): Promise<void> {
 		};
 	}
 	const only = values.only === undefined ? null : new Set(values.only.split(',').map((x) => x.trim()));
-	const prefix = values.screen;
-	const selected: [TcCase, TcStep][] = [];
-	for (const c of cases) {
-		const screen = c.specRef?.screenId ?? '';
-		if (!(screen === prefix || screen.startsWith(`${prefix}.`))) continue;
-		for (const s of c.steps) {
-			if (s.automation !== 'auto' || (s.expected ?? '').trim() === '') continue;
-			if (only !== null && !only.has(`${c.sheet}!${s.row}`)) continue;
-			selected.push([c, s]);
-		}
-	}
-	console.log(`TC ${basename(tcPath)}: 화면 ${prefix}.x 자동 대상 단계 ${selected.length}개`);
+	const pick = selectSteps(cases, { sheets: parseSheetList(values.sheet), screen: values.screen, only });
+	if (pick.unknownSheets.length > 0) console.log(`TC 파일에 없는 시트: ${pick.unknownSheets.join(', ')}`);
+	const selected = pick.selected;
+	console.log(`TC ${basename(tcPath)}: ${pick.scope} 자동 대상 단계 ${selected.length}개`);
 
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 	const runId = values.run ?? `tc-${stamp}`;

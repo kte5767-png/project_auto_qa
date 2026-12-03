@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { Settings } from '../api';
+import type { Settings, SheetChoice } from '../api';
 import { go } from '../App';
+import { initialSheets, selectedSteps, sheetDetail, toggleSheet } from '../sheets';
 import { Deco, SectionTitle } from '../ui';
 
 type Check = boolean | null;
@@ -49,6 +50,31 @@ function FileBox({
 	);
 }
 
+/** TC 엑셀의 시트 목록 (자동 대상 단계 수). TC 파일이 확인된 뒤에만 읽는다 */
+function useSheets(tc: string, profile: string, tcOk: Check): { list: SheetChoice[] | null; error: string | null } {
+	const [state, setState] = useState<{ list: SheetChoice[] | null; error: string | null }>({
+		list: null,
+		error: null
+	});
+	useEffect(() => {
+		if (tcOk !== true) {
+			setState({ list: null, error: null });
+			return;
+		}
+		let alive = true;
+		setState({ list: null, error: null });
+		api.sheets(tc, profile)
+			.then((r) => alive && setState({ list: r.sheets, error: null }))
+			.catch(
+				(e: unknown) => alive && setState({ list: null, error: e instanceof Error ? e.message : String(e) })
+			);
+		return () => {
+			alive = false;
+		};
+	}, [tc, profile, tcOk]);
+	return state;
+}
+
 export function NewRun({ running }: { running: boolean }) {
 	const [s, setS] = useState<Settings | null>(null);
 	const [ping, setPing] = useState<string | null>(null);
@@ -64,16 +90,27 @@ export function NewRun({ running }: { running: boolean }) {
 	const tcOk = useExists(s?.tc ?? '');
 	const specOk = useExists(s?.spec ?? '');
 	const profileOk = useExists(s?.profile ?? '');
+	const sheets = useSheets(s?.tc ?? '', profileOk === true ? (s?.profile ?? '') : '', tcOk);
+
+	// 시트 목록을 처음 읽으면 지난번 고른 시트(없으면 진입 경로가 가장 많은 시트)로 채운다
+	useEffect(() => {
+		if (sheets.list === null) return;
+		const list = sheets.list;
+		setS((cur) => (cur === null ? cur : { ...cur, sheets: initialSheets(list, cur.sheets) }));
+	}, [sheets.list]);
 
 	if (s === null) return <main className="page">{error ?? '불러오는 중…'}</main>;
 	const set = (patch: Partial<Settings>): void => setS({ ...s, ...patch });
-	const ready = tcOk === true && specOk === true && profileOk === true && !running;
+	const chosen = s.sheets ?? [];
+	// 시트 목록을 읽었으면 하나 이상 골라야 시작. 못 읽었으면 예전처럼 화면 4.x로 (시트를 넘기지 않음)
+	const sheetsOk = sheets.list === null ? sheets.error !== null : chosen.length > 0;
+	const ready = tcOk === true && specOk === true && profileOk === true && sheetsOk && !running;
 
 	const start = async (): Promise<void> => {
 		setBusy(true);
 		setError(null);
 		try {
-			await api.start(s);
+			await api.start(sheets.list === null ? { ...s, sheets: undefined } : s);
 			go('/live');
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
@@ -271,15 +308,54 @@ export function NewRun({ running }: { running: boolean }) {
 						)}
 					</div>
 
-					<SectionTitle>
+					<SectionTitle
+						aside={sheets.list === null ? undefined : `${chosen.length} / ${sheets.list.length} 시트`}
+					>
 						<span className="stepbadge">Step 4</span> 검수할 시트
 					</SectionTitle>
-					<div className="card row">
-						<span className="okdot">✓</span>
-						<div>
-							<b>Search</b>{' '}
-							<span className="small muted">— 화면 4.x 자동 대상 단계 (음성 안내 단계는 TV 연결 후)</span>
-						</div>
+					<div className="card sheets">
+						{tcOk !== true ? (
+							<div className="small muted">TC 엑셀을 확인하면 시트 목록이 나옵니다.</div>
+						) : sheets.error !== null ? (
+							<div className="small" style={{ color: 'var(--fail)' }}>
+								{sheets.error} — 시트를 고르지 않으면 화면 4.x 단계로 검수합니다.
+							</div>
+						) : sheets.list === null ? (
+							<div className="small muted">TC 시트를 읽는 중…</div>
+						) : (
+							<>
+								{sheets.list.map((x) => {
+									const on = chosen.includes(x.sheet);
+									return (
+										<label key={x.sheet} className={`sheet ${on ? 'on' : ''}`}>
+											<input
+												type="checkbox"
+												checked={on}
+												onChange={(e) =>
+													set({
+														sheets: toggleSheet(
+															sheets.list ?? [],
+															chosen,
+															x.sheet,
+															e.target.checked
+														)
+													})
+												}
+											/>
+											<div>
+												<b>{x.sheet}</b>{' '}
+												{x.ready === 0 && <span className="chip waiting">진입 경로 없음</span>}
+												<div className="small muted">{sheetDetail(x)}</div>
+											</div>
+										</label>
+									);
+								})}
+								<div className="small muted" style={{ marginTop: 8 }}>
+									음성 안내·가상 키보드 단계는 TV 연결 후 확인합니다. 진입 경로가 없는 단계는
+									미실행(빈칸)으로 남습니다.
+								</div>
+							</>
+						)}
 					</div>
 				</div>
 
@@ -308,6 +384,21 @@ export function NewRun({ running }: { running: boolean }) {
 								<div>
 									<b>UX 시나리오 · 앱 프로필</b>
 									<div className="small muted">화면 진입·요소 위치 확인용</div>
+								</div>
+							</li>
+							<li>
+								<span className={`okdot ${sheetsOk ? '' : 'no'}`}>{sheetsOk ? '✓' : '!'}</span>
+								<div>
+									<b>검수할 시트</b>
+									<div className="small muted">
+										{sheets.list === null
+											? sheets.error === null
+												? 'TC 엑셀 확인 후'
+												: '화면 4.x (시트 목록을 읽지 못함)'
+											: chosen.length === 0
+												? '하나 이상 고르세요'
+												: `${chosen.join(', ')} · 자동 대상 ${selectedSteps(sheets.list, chosen)}단계`}
+									</div>
 								</div>
 							</li>
 							<li>

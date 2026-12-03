@@ -63,7 +63,7 @@ pnpm spike:e2e spikes/p0-8-e2e/scenario.local.json --spec spikes/p0-8-e2e/spec -
 
 ## TC 실행 (`pnpm spike:tc-run`)
 
-TC 엑셀의 자동 대상 단계(화면설계서 번호 `--screen`, 기본 4 = 4.x)를 앱에서 실행하고, **그 TC 파일에 양식 그대로** 결과를 씁니다(D-040). 열을 추가하지 않습니다.
+TC 엑셀의 자동 대상 단계(화면설계서 번호 `--screen`, 기본 4 = 4.x. `--sheet Search,Settings`를 주면 화면 번호 대신 그 시트들의 자동 대상 단계)를 앱에서 실행하고, **그 TC 파일에 양식 그대로** 결과를 씁니다(D-040). 열을 추가하지 않습니다.
 
 | 판정                                    | P/F 열 (그 파일의 드롭다운 값) | 이유 열 (`Issue Detail` 등)                    |
 | --------------------------------------- | ------------------------------ | ---------------------------------------------- |
@@ -78,7 +78,7 @@ TC 엑셀의 자동 대상 단계(화면설계서 번호 `--screen`, 기본 4 = 
 - 조건별 근거·캡처·확인 필요 목록은 `report.md`에 있습니다.
 
 ```bash
-pnpm spike:tc-run <TC.xlsx> --profile spikes/p0-8-e2e/profile.local.json --spec spikes/p0-8-e2e/spec [--only Search!9,Search!10] [--headed]
+pnpm spike:tc-run <TC.xlsx> --profile spikes/p0-8-e2e/profile.local.json --spec spikes/p0-8-e2e/spec [--sheet Search,Settings] [--only Search!9,Search!10] [--headed]
 pnpm spike:tc-run <TC.xlsx> --profile … --spec … --device [--app <앱 ID>]   # 실제 webOS TV
 ```
 

@@ -938,6 +938,32 @@ input[type='text'] {
 	background: var(--review);
 }
 
+/* 새 검수 Step 4: 검수할 시트 */
+.card.sheets {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.card.sheets .sheet {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	border: 1px solid transparent;
+	cursor: pointer;
+}
+.card.sheets .sheet input {
+	margin-top: 3px;
+}
+.card.sheets .sheet.on {
+	background: var(--light);
+	border-color: var(--blue);
+}
+.card.sheets .sheet b {
+	color: var(--navy);
+}
+
 .foot {
 	background: var(--navy);
 	color: #c9d4e8;
