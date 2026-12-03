@@ -26,6 +26,7 @@ import {
 	matchSections,
 	sameView,
 	screenNamesFrom,
+	noSeedOf,
 	seedOf,
 	seedQuery,
 	settleDetect
@@ -503,5 +504,29 @@ describe('섹션 화면 찾기 (focusedSection·matchSections)', () => {
 		);
 		// 9.5는 1.0, 9.1은 배너만 맞아 0.7 → 같은 섹션의 최고 점수보다 margin 넘게 낮아 뺌
 		expect([...m.keys()]).toEqual(['9.5']);
+	});
+});
+
+describe('씨앗 없이', () => {
+	it('앱 주소·수치 설정·테스트 데이터만 남기고 사람이 고른 선택자·진입·되돌리기 규칙은 모두 뺀다', () => {
+		const given: AppProfile = {
+			...PROFILE,
+			focusSelector: '.focused',
+			loading: '.spinner',
+			timing: { pollMs: 50 },
+			testData: { query: 'b' },
+			reset: { backKey: 'BACK' }
+		};
+		expect(noSeedOf(given)).toEqual({
+			format: 'auto-qa/app-profile',
+			version: 1,
+			name: 't',
+			url: 'http://x',
+			timing: { pollMs: 50 },
+			testData: { query: 'b' },
+			elements: {},
+			screens: {}
+		});
+		expect(planAutoEntries({ screens: [], edges: [], unresolved: [] } as never, noSeedOf(given))).toEqual([]);
 	});
 });

@@ -93,6 +93,7 @@ import {
 	planRoute,
 	revealKey,
 	revealedLink,
+	splitTitle,
 	withCalloutNames
 } from '@auto-qa/planner';
 import type {
@@ -192,6 +193,7 @@ import {
 	focusedSection,
 	matchSections,
 	sameView,
+	noSeedOf,
 	seedOf,
 	screenNamesFrom,
 	seedQuery,
@@ -200,6 +202,9 @@ import {
 import type { AutoPlanItem, SectionStep } from './autoProfile';
 import { decodePng } from './png';
 import { menuEntry, menuItemById, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
+import { discoverMenu, discoveredEntry } from './menuDiscover';
+import { entryReportText, gradeEntry, truthDetectProbe } from './entryGrade';
+import type { EntryRow } from './entryGrade';
 import { DEFAULT_TIMING, parseCalloutRef } from './scenario';
 import type { ElementDef, EntryStep, Timing } from './scenario';
 
@@ -236,6 +241,11 @@ const { values, positionals } = parseArgs({
 		graph: { type: 'boolean', default: false },
 		/** TC 실행 대신 자동 프로필 만들기: 씨앗만 쓰고 이동 지도를 따라 들어가며 콜아웃·진입·표시를 만든다 (D-043 ③④) */
 		auto: { type: 'boolean', default: false },
+		/**
+		 * --auto: 씨앗 없이 (결정로그 초안 2026-12-03-씨앗없는자동프로필). --profile은 채점 정답으로만 쓰고, 그 프로필에서는
+		 * 앱 주소·수치 설정·테스트 데이터만 가져온다. 메뉴는 첫 화면에서 TC 시트 이름 글자로 찾는다 (menuDiscover.ts)
+		 */
+		'no-seed': { type: 'boolean', default: false },
 		/** 사람이 P/F 열에 결과를 적은 엑셀 (QA 결과 보고서 등, 실행할 TC 파일과 다른 파일) */
 		truth: { type: 'string' },
 		/** 일부러 틀린 TC의 바꾼 목록 (mutate.ts가 만든 <TC>.mutations.json) — 바꾼 조건을 Fail로 잡았는지 잰다 */
@@ -1245,7 +1255,8 @@ class Runner {
 	resets = 0;
 	/** 키 확인 결과 (화면|콜아웃|키) — 같은 확인은 한 번만 실행 */
 	readonly moves = new Map<string, ReturnType<typeof checkSpecMove>>();
-	readonly reset: ReturnType<typeof resetConfig>;
+	/** 되돌리기 설정. 씨앗 없는 자동 프로필은 메뉴를 찾은 뒤 다시 정한다 (refreshReset) */
+	reset: ReturnType<typeof resetConfig>;
 	/**
 	 * 화면 표시(detect)별 깨끗한 상태의 요소 (D-043 ②): 앱을 연 뒤 다른 선택(OK·검색) 없이 그 화면에 들어왔을 때의 지문 요소.
 	 * 앞 단계가 남긴 상태(최근 검색어 등)로 요소가 새로 생겼는지 비교하는 기준
@@ -1261,6 +1272,17 @@ class Runner {
 	constructor(readonly ctx: Ctx) {
 		this.reset = resetConfig(ctx.profile);
 		this.data = stepTestData(ctx.profile.testData, '', null);
+	}
+
+	/** 앱을 처음 화면으로 (열려 있지 않으면 연다). 오류 문장 또는 null */
+	async home(trail: Trail[]): Promise<string | null> {
+		return this.resetHome(trail);
+	}
+
+	/** 프로필의 공통 요소가 바뀐 뒤 되돌리기 설정을 다시 정하고 앱을 닫는다 (다음 진입에서 새 설정으로 다시 연다) */
+	async refreshReset(): Promise<void> {
+		this.reset = resetConfig(this.ctx.profile);
+		await this.close();
 	}
 
 	/** 이 단계의 테스트 데이터로 바꾼다 (진입·다시 열기에 쓰임) */
@@ -3198,17 +3220,24 @@ async function autoMain(
 	);
 	if (sectionSigs.size > 0) console.log(`목업 그림으로 배치 서명을 만든 화면 ${sectionSigs.size}개`);
 	// TC가 보는 장(--screen)의 화면과 거기로 가는 앞 화면만 (전체 내보내기의 다른 장 화면은 들어가지 않음)
-	const plan = limitPlan(planAutoEntries(graph, profile), (id) => inChapter(id, values.screen));
-	const query = seedQuery(profile);
-	const auto = seedOf(profile);
+	// 씨앗 없이(--no-seed): 주어진 프로필은 채점 정답으로만. 진입·선택자·되돌리기 규칙은 하나도 가져오지 않는다
+	const noSeed = values['no-seed'];
+	const auto = noSeed ? noSeedOf(profile) : seedOf(profile);
+	const seed = noSeed ? auto : profile;
+	const truthDetect = (screen: string): string | undefined => profile.screens[screen]?.detect;
+	const plan = limitPlan(planAutoEntries(graph, seed), (id) => inChapter(id, values.screen));
+	const query = seedQuery(seed);
 	const planned = new Set(plan.map((p) => p.screen));
-	// 이동 지도로 이 장에 들어가는 화면이 없으면: TC "메뉴 -> 항목 선택"과 씨앗 메뉴 경로로 진입을 만든다 (menuEntry.ts)
-	{
+	// 메뉴: 씨앗 첫 화면 진입에서 (씨앗 없으면 앱 첫 화면에서 찾은 메뉴, 브라우저를 연 뒤 정함)
+	let menuName: string | null = noSeed ? null : seedMenu(profile);
+	let entryFor = (m: string, i: string): ReturnType<typeof menuEntry> => menuEntry(profile, m, i);
+	// 이동 지도로 이 장에 들어가는 화면이 없으면: TC "메뉴 -> 항목 선택"과 메뉴 경로로 진입을 만든다 (menuEntry.ts)
+	const addMenuTargets = (): void => {
 		// 이 장 화면 중 이동 지도로 못 가는 것: TC "메뉴 -> 항목 선택"(만들 수 있는 줄), 없으면 시트 이름을 씨앗 메뉴 항목으로
 		const head = plan.length;
 		const inThis = (id: string): boolean => inChapter(id, values.screen);
-		const fromTc = tcMenuTargets(cases, inThis, (m, i) => menuEntry(profile, m, i) !== null);
-		const menu = seedMenu(profile);
+		const fromTc = tcMenuTargets(cases, inThis, (m, i) => entryFor(m, i) !== null);
+		const menu = menuName;
 		const fromSheet =
 			menu === null
 				? []
@@ -3221,9 +3250,9 @@ async function autoMain(
 					).filter((t) => !fromTc.some((x) => x.screen === t.screen));
 		for (const t of [...fromTc, ...fromSheet]) {
 			if (planned.has(t.screen)) continue;
-			const made = menuEntry(profile, t.menu, t.item);
+			const made = entryFor(t.menu, t.item);
 			if (made === null) {
-				console.log(`  ${t.screen}: ${t.basis} — 씨앗에 "${t.menu}" 메뉴 경로가 없어 진입을 만들지 못함`);
+				console.log(`  ${t.screen}: ${t.basis} — "${t.menu}" 메뉴 경로가 없어 진입을 만들지 못함`);
 				continue;
 			}
 			auto.elements = { ...auto.elements, [made.element[0]]: made.element[1] };
@@ -3233,12 +3262,13 @@ async function autoMain(
 				entry: made.entry,
 				source: 'menu',
 				edge: null,
-				note: `${t.basis} → 씨앗 메뉴 경로`
+				note: `${t.basis} → ${noSeed ? '찾은' : '씨앗'} 메뉴 경로`
 			});
 			planned.add(t.screen);
 		}
 		extendPlan(graph, plan, planned, head);
-	}
+	};
+	if (!noSeed) addMenuTargets();
 	// 탭·섹션 화면(이 장에서 들어오는 선이 없는 화면)으로 들어갈 콜아웃 (메뉴 화면 스냅숏에서 정함). 진입 전에 이것만 넣어 둔다
 	const tabSeeds = new Map<string, { no: string; def: CalloutDef }>();
 	if (query !== null) auto.testData = { ...auto.testData, [DEFAULT_AUTO_OPTIONS.queryKey]: query };
@@ -3260,6 +3290,31 @@ async function autoMain(
 		live
 	};
 	const runner = new Runner(ctx);
+	if (noSeed) {
+		// 앱 첫 화면에서 메뉴를 찾는다: 글자가 TC 시트 이름(과 화면 제목)과 같은 항목이 한 줄로 선 묶음
+		const wanted = [
+			...new Set([
+				...cases.map((c) => c.sheet),
+				...[...specNavs.values()].flatMap((n) => (n.title == null ? [] : [splitTitle(n.title).base]))
+			])
+		];
+		const opened = await runner.home([]);
+		const first = opened === null && runner.app !== null ? await takeDomSnapshot(runner.app.driver, {}) : null;
+		const found = first === null ? null : discoverMenu(first, wanted);
+		console.log(
+			found === null
+				? `메뉴를 찾지 못함${opened === null ? '' : ` (${opened})`} — 메뉴로 들어가는 장은 진입을 만들지 않음`
+				: `메뉴 찾음: ${found.note}`
+		);
+		if (found !== null) {
+			menuName = found.name;
+			auto.elements = { ...auto.elements, [found.name]: found.def };
+			entryFor = (_m, i) => discoveredEntry(found, i);
+		}
+		addMenuTargets();
+		ctx.registry = buildRegistry(auto);
+		await runner.refreshReset();
+	}
 	const rows: LinkRow[] = [];
 	const links = new Map<string, AppScreenLink>();
 	const snaps = new Map<string, DomSnapshot>();
@@ -3301,7 +3356,7 @@ async function autoMain(
 			}
 			processed.add(screen);
 			const nav = specNavs.get(screen);
-			const given = profile.screens[screen];
+			const given = noSeed ? undefined : profile.screens[screen];
 			if (nav === undefined || nav.callouts.length === 0) {
 				// 화면설계서에 없는 화면(팝업 등)은 만들 근거가 없어 주어진 프로필 그대로 (리포트에 센다)
 				if (given !== undefined) {
@@ -3414,7 +3469,10 @@ async function autoMain(
 				continue;
 			}
 			const probes = truthProbes(registry, screen);
-			const snap = await takeDomSnapshot(driver, { probes, ...(focusables === undefined ? {} : { focusables }) });
+			const snap = await takeDomSnapshot(driver, {
+				probes: [...probes, ...truthDetectProbe(truthDetect(screen))],
+				...(focusables === undefined ? {} : { focusables })
+			});
 			if (snap.errors.length > 0) console.log(`    [주의] ${snap.errors.join(' / ')}`);
 			const fromSnap = from === undefined ? undefined : snaps.get(from);
 			if (fromSnap !== undefined && sameView(fromSnap, snap)) {
@@ -3565,7 +3623,7 @@ async function autoMain(
 						!graph.edges.some((e) => e.to === id)
 				);
 				if (leftover.length > 0 && driver !== undefined) {
-					const { steps, leave } = await scanSections(runner, driver, screen, ctx.timing, seedMenu(profile));
+					const { steps, leave } = await scanSections(runner, driver, screen, ctx.timing, menuName);
 					const matched = matchSections(
 						new Map(leftover.map((id) => [id, sectionSigs.get(id) as LayoutSignature])),
 						steps
@@ -3658,7 +3716,7 @@ async function autoMain(
 			current: def.detect,
 			from,
 			fromDetect: from === null ? null : (auto.screens[from]?.detect ?? null),
-			given: profile.screens[screen]?.detect ?? null
+			given: noSeed ? null : (profile.screens[screen]?.detect ?? null)
 		});
 		def.detect = settled.detect;
 		if (def.detect === PENDING_DETECT)
@@ -3669,6 +3727,12 @@ async function autoMain(
 	}
 	const invalid = validateProfile(auto);
 	const summary = summarize(rows);
+	// ① 화면 진입: 이 장 화면설계서 화면(콜아웃 있는 것)마다 들어갔는가, 정답 화면 표시가 보였는가
+	const entryRows: EntryRow[] = [...specNavs]
+		.filter(([id, n]) => inChapter(id, values.screen) && n.callouts.length > 0)
+		.map(([id]) => ({ screen: id, grade: gradeEntry(snaps.get(id), truthDetect(id)) }))
+		.sort((a, b) => a.screen.localeCompare(b.screen, undefined, { numeric: true }));
+	const entryLines = entryReportText(entryRows);
 	const counts = {
 		auto: done.filter((d) => d.source === 'auto').length,
 		seed: done.filter((d) => d.source === 'seed').length
@@ -3676,9 +3740,14 @@ async function autoMain(
 	const lines = [
 		'# 자동 프로필 (D-043 ③④)',
 		'',
-		`- 화면 ${done.length}개: 진입 경로를 이동 지도로 만든 화면 ${counts.auto}개, 씨앗·주어진 프로필을 쓴 화면 ${counts.seed}개, 못 들어간 화면 ${errors.length}개`,
+		`- 화면 ${done.length}개: 진입 경로를 이동 지도로 만든 화면 ${counts.auto}개, 씨앗·주어진 프로필을 쓴 화면 ${counts.seed}개, 못 들어간 화면 ${errors.length}개${noSeed ? ' (씨앗 없이)' : ''}`,
 		`- 콜아웃 연결 (주어진 프로필 대응과 비교): 일치 ${summary.match}/${summary.graded}, 감쌈·포함 ${summary.related}, 다름 ${summary.wrong}, 못 고름 ${summary.none}`,
+		entryLines[0] ?? '',
 		`- 프로필 형식 검사: ${invalid.length === 0 ? '통과' : `오류 ${invalid.length}개`}`,
+		'',
+		'## ① 화면 진입 채점',
+		'',
+		...entryLines.slice(1),
 		'',
 		'## 화면별 진입',
 		'',
@@ -3700,12 +3769,12 @@ async function autoMain(
 		'',
 		...linkReportText(rows, [])
 	];
-	console.log(`\n${lines.slice(0, 6).join('\n')}`);
+	console.log(`\n${lines.slice(0, 7).join('\n')}`);
 	await writeFile(join(out, 'auto-profile.local.json'), `${JSON.stringify(auto, null, '\t')}\n`);
 	await writeFile(join(out, 'auto-report.md'), `${lines.join('\n')}\n`);
 	await writeFile(
 		join(out, 'auto-report.json'),
-		`${JSON.stringify({ format: 'auto-qa/auto-report', version: 1, url, counts, summary, done, errors, invalid, detects: [...detects], rows }, null, '\t')}\n`
+		`${JSON.stringify({ format: 'auto-qa/auto-report', version: 1, url, noSeed, counts, summary, entries: entryRows, done, errors, invalid, detects: [...detects], rows }, null, '\t')}\n`
 	);
 	console.log(`→ ${join(out, 'auto-report.md')}`);
 	console.log(`→ ${join(out, 'auto-profile.local.json')} (TC 실행: --profile 에 이 파일)`);

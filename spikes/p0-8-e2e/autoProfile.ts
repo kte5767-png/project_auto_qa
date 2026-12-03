@@ -102,6 +102,24 @@ export function seedOf(profile: AppProfile): AppProfile {
 	return rest;
 }
 
+/**
+ * 씨앗 없이 (결정로그 초안 2026-12-03-씨앗없는자동프로필): 사람이 고른 것은 하나도 쓰지 않는다 — 선택자·진입 경로·되돌리기 규칙·
+ * 로딩 표시·포커스 선택자·이름 대응 모두 뺀다. 남기는 것은 앱 주소, 수치 설정(timing), 테스트 데이터(앱 데이터를 알아야 하는 입력값,
+ * 예: 결과가 나오는 검색어 — TC처럼 사람이 주는 시험 입력이지 화면 연결이 아님)뿐이다
+ */
+export function noSeedOf(profile: AppProfile): AppProfile {
+	return {
+		format: profile.format,
+		version: profile.version,
+		name: profile.name,
+		url: profile.url,
+		...(profile.timing === undefined ? {} : { timing: profile.timing }),
+		...(profile.testData === undefined ? {} : { testData: profile.testData }),
+		elements: {},
+		screens: {}
+	};
+}
+
 /** 검색어: testData에 있으면 그것, 없으면 씨앗 진입 경로에서 확인까지 보낸 글자 (그대로 쓴 값만) */
 export function seedQuery(profile: AppProfile, options: AutoOptions = DEFAULT_AUTO_OPTIONS): string | null {
 	const given = profile.testData?.[options.queryKey];
