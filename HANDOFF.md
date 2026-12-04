@@ -16,6 +16,7 @@
   3. `packages/db/src/open.ts` `prepareDataDir`: pglite 데이터 폴더 상위(.data)가 없으면 만듦 (새 PC에서 이력 DB가 안 열리던 문제). 웹 이력은 `.env`의 `DATABASE_URL=pglite:./.data/pglite`가 있어야 나옴.
 - **회귀 (씨앗 없이, 웹과 같은 `--auto --url … --data query=inche`, 8091)**: 판정 22/23 (Pass 19·Fail 1·확인 필요 2·미실행 1) · 원본과 같은 판정 19/23 · 틀린 Pass 0 — 이전과 같음. 키 618 → **410**, 홈 복귀 39 → 32, Search!47 243 → **60**, 46 31 → 6. GNB 조건 5개 확인 불가 → Pass(◀ → 메뉴 Search, TC대로).
 - 검사: lint·typecheck 통과, 바뀐 파일 prettier(`--end-of-line auto`) 통과, 테스트 910/912 (실패 2개는 예전부터 PC 전용: history.test 로캘, db.test 부하 타임아웃).
+- **앱 백엔드에 따라 점수가 달라짐 (2026-12-04 22시, 사용자 확인)**: 8091 앱 `.env`를 로컬 백엔드 localhost:8080으로 바꾸면 "inche" 검색 결과가 1개(dev 서버는 57개)라 Search 판정 17/23·원본과 같은 판정 14/23·틀린 Pass 0 (바뀐 단계는 모두 4.5: 38·45 Fail, 39 확인 필요, 46·47 미실행). 코드 문제 아님. **시연은 dev 서버(twin-dev.t-win.kr:8091) 기준 22/23** — 사용자가 시연 때 dev로 돌림. 로컬 백엔드로 측정하려면 결과가 여러 줄·카테고리 2개 이상인 검색어/데이터 필요.
 - **남은 것 (사용자: 다음에)**: Search!34(4.4 팝업) 키 76번·홈 복귀 9번 — 키가 팝업을 닫으면 홈부터 다시 엶. 앞 화면(4.2 ⑤)에서 OK만으로 다시 여는 "진입 경로 일부 다시 밟기"가 필요. 결정로그 반영 필요: staysOnScreen(표시가 사라진 같은 화면), menuSpecName(메뉴 이름을 화면설계서 장에서 배움).
 
 ### ★ 2026-12-04 밤 최신 상태 — 검수 웹 화면 다듬기 (브랜치 `feat/web-ui-polish` → `feat/auto-profile-no-seed`, 웹만 바뀜)
