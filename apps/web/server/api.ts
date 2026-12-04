@@ -73,6 +73,8 @@ export interface RunRequest {
 	aiOnDisagree?: 'mark' | 'review';
 	/** 로컬 AI로 TC 해석 보조 (tc.ts --ai-assist) */
 	aiAssist?: boolean;
+	/** 교차 확인에 쓸 최대 시간(분, tc.ts --ai-budget-min) */
+	aiBudgetMin?: number;
 	/** 검수할 시트 (tc.ts --sheet). TC 파일에서 읽은 시트 이름만, 하나 이상 */
 	sheets?: string[];
 	/** 앱 프로필: auto = 앱 주소·TC·화면설계서로 자동으로 만들고 확인한 뒤 검수 (기본), file = 가진 프로필 파일 */
@@ -457,8 +459,10 @@ export function autoQaApi(): Plugin {
 							headed: true,
 							overwrite: false,
 							device: false,
-							aiCheck: false,
+							// 시연 기본: 로컬 AI 교차 확인을 켠다 (Ollama가 없으면 실행 끝에 "연결 안 됨 · 건너뜀"만 표시)
+							aiCheck: true,
 							aiModel: 'gemma4:e4b',
+							aiBudgetMin: 5,
 							aiOnDisagree: 'mark',
 							aiAssist: false,
 							profileMode: 'auto',

@@ -77,6 +77,8 @@ export interface RunCross {
 	disagree: number;
 	uncertain: number;
 	changed: string[];
+	/** 확인 필요 조건인데 AI에 묻지 않은 것과 이유 (이 기능 이전 실행에는 없음) */
+	notAsked?: { key: string; clause: string; kind: string; reason: string }[];
 	ms: number;
 }
 
@@ -198,6 +200,8 @@ export interface Settings {
 	aiOnDisagree?: 'mark' | 'review';
 	/** 코드가 정하지 못한 키 동작 대상만 로컬 AI에 묻고, 코드 추정과 같을 때만 확정 */
 	aiAssist?: boolean;
+	/** 교차 확인에 쓸 최대 시간(분). 넘기면 남은 조건은 묻지 않는다 */
+	aiBudgetMin?: number;
 	/** 검수할 시트 (TC 파일에서 읽은 시트 이름, 하나 이상) */
 	sheets?: string[];
 	/** 앱 프로필: auto = 자동으로 만들고 확인한 뒤 검수 (기본), file = 가진 프로필 파일 */

@@ -5,6 +5,22 @@
 
 ## 0. 먼저 읽을 것 — 지금 상태 한눈에 (다음 작업자용 요약)
 
+### ★ 2026-12-04 최신 상태 (오후) — 로컬 AI가 결과에 보이게 함 (브랜치 `feat/ai-visible` → `feat/auto-profile-no-seed`)
+
+사용자 지시(12-04): "AI를 좀 살려봐" — AI 기반 QA인데 AI를 거의 안 쓰는 것처럼 보인다. 확인 결과 교차 확인(PR #49)·해석 보조(PR #50)는 있었지만 **기본으로 꺼져 있고, 켜도 확인 필요 단계의 AI 의견이 엑셀·리포트에 안 남았음**. 이번에 한 일(판정 규칙은 그대로, AI 혼자 Pass 확정 없음):
+
+- **확인 필요 조건의 AI 의견을 단계 설명에 한 줄로** (`packages/judge/src/cross.ts` `aiOpinionLines`·`stripCrossLines`): `[로컬 AI 의견] "조건" 통과로 보임 (신뢰도 0.90) — 근거`. 설명이 그대로 TC 엑셀 Issue Detail(`[확인 필요] …` 뒤)과 report.md·보고서에 들어감. 판정은 바꾸지 않음.
+- **묻는 순서를 확인 필요 조건 먼저**로 바꿈 (`crossCheck.ts` `orderItems`) — 시간 예산이 짧아도 사람이 볼 단계에 AI 의견이 꼭 붙게.
+- **report.md에 "로컬 AI 교차 확인" 절** (`crossReportText`): 실행 요약, 확인 필요 조건 AI 의견 목록, 코드와 AI가 다르게 본 조건 목록. Ollama 없으면 "하지 못함 · 판정은 코드대로"만.
+- **웹 결과 맨 위 "로컬 AI가 한 일" 카드** + 확인 필요 목록에 "로컬 AI 의견" 칩 + 의견만 있는 단계 칩은 "AI 판단 불가" 대신 "AI 의견 있음" (`apps/web/src/cross.ts` `aiWork`·`stepCrossChip`). 끈 채 돈 실행은 "켜면 의견이 붙는다"고 안내.
+- **웹 기본값: 로컬 AI 교차 확인 켬, 예산 5분**(`aiBudgetMin` → `tc.ts --ai-budget-min`). 단 `out/web-settings.json`에 예전에 `aiCheck:false`가 저장돼 있으면 그 값이 이김 → 새 검수 화면에서 체크박스를 켜면 됨. CLI(`pnpm spike:tc-run`) 기본은 그대로 꺼짐(측정 스크립트 회귀 없음).
+- 검사: `pnpm check` 통과(109파일·861테스트). 가짜 Ollama로 흐름·연결 실패 모두 테스트. 실제 gemma4:e4b로 Search 시트 확인은 **아직 사용자 PC에서 안 돌림**(이 클라우드에는 Ollama·회사 TC 없음).
+
+- **PC 실측(12-04, gemma4:e4b, CPU 100%) 뒤 보완 (PR 후속)**: 실제 Search 결과(tc-2026-12-04T06-45-58)로 경로는 오류 없이 돌고 판정 변경 0, 엑셀 쓰기 정상. 그러나 ① 확인 필요 3단계(10·31 motion, 34 "보이지 않음")는 설계상 AI에 묻지 않아 의견이 0 → 이제 리포트·웹에 "확인 필요지만 AI에 묻지 않은 조건 + 이유"를 남김(`ai-review.ts` `unaskedReviews`, `CrossRunSummary.notAsked`) ② AI "판단 불가"도 의견 줄로 남김 ③ 그림 두 장 답이 5분을 넘자 Node fetch(undici headersTimeout 5분)가 끊어 "연결 못 함"으로 잘못 보임 → `OllamaClient`를 node:http로 바꿔 `timeoutMs`(기본 10분)만 적용, 시간 초과는 "응답 시간 초과"로 표시. CPU에서 조건 하나 약 50초(Search 51개 전부 ≈ 45분), 기본 예산 5분이면 확인 필요 조건 + 교차 확인 몇 개.
+- PC 주의: 기본 node가 Volta v16이라 pnpm이 안 돎 → `C:\Program Files\nodejs`(v26)를 PATH 앞에.
+
+**다음 할 일**: ① 사용자 PC에서 Search 시트를 교차 확인 켜고 한 번 실행 → 엑셀 Issue Detail·웹 카드에 AI 의견이 붙는지, 판정(18/23·틀린 Pass 0)이 그대로인지 확인 ② 아래 "웹에서 자동 프로필" 상태의 할 일 순서 그대로. 웹 자동 프로필(PR #56)과 함께 머지됨 — 자동 프로필로 만든 검수에도 같은 교차 확인 옵션이 붙는지 PC에서 같이 확인.
+
 ### ★ 2026-12-04 오후 최신 상태 — 웹에서 자동 프로필 만들기 → 확인 → 검수 (할 일 ①) 끝남
 
 사용자 지시(12-04): "일반 사용자가 프로필 없이 시작할 수 없는 문제를 해결해야 함 — 나중에 사용자가 점점 추가하거나 자동으로 '잘' 만들어지게". "이제부터 내 검토는 최소화하고 혼자 머지하고 다 할 것". 작업은 언제나 새 브랜치 → PR → `feat/auto-profile-no-seed`로 머지 (main·시연 8093은 사용자가 "잘 나온다"고 할 때만).
@@ -279,6 +295,7 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 
 ## 7. 작업 기록 (최신이 위)
 
+- 2026-12-04 Claude: 로컬 AI 결과 노출 — 확인 필요 조건 AI 의견을 Issue Detail·report.md·웹 "로컬 AI가 한 일" 카드에, 확인 필요 조건 먼저 묻기, 웹 기본 교차 확인 켬(5분). 판정 규칙 변경 없음.
 - 2026-12-04 Claude: 할 일 ① 웹에서 자동 프로필 만들기 → 확인 → 검수. 프로필 없이 `--auto`(앱 주소·테스트 데이터만, 씨앗 없이), 웹 Step 4 "앱 프로필"(자동으로 만들기 기본, 확인 표, 확인해야 시작). `feat/web-auto-profile` → `feat/auto-profile-no-seed` 머지. PC 실제 한 바퀴는 아직.
 
 - 2026-12-04 Claude: 사용자 지시로 자동 프로필 작업을 다른 AI에 넘김. main 02e70ed를 `feat/auto-profile-no-seed`에 합치고(tc.ts 스냅숏·import, generality.sh, 이 파일 충돌 해결, `pnpm check` 통과) 0번 맨 위에 12-04 상태·다음 할 일을 적음.

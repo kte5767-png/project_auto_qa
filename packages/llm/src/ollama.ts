@@ -1,9 +1,13 @@
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { assertLocalEndpoint } from './host';
 import { validateJson } from './schema';
 import type { ChatRequest, ChatResult, LlmClient, ModelDetails, ModelInfo, RunningModel } from './types';
 
 /**
- * Ollama HTTP API 클라이언트 (stream 없이 한 번에 받음). 이 PC·내부망 주소만 받는다 (D-026).
+ * Ollama HTTP API 클라이언트 (stream 없이 한 번에 받음). 전송은 node:http로 한다: Node 내장 fetch(undici)는
+ * 응답 머리를 5분(headersTimeout)까지만 기다려, CPU에서 그림 두 장을 보는 답(5분 넘음)이 "fetch failed"로 끊겼다
+ * (2026-12-04 PC 실측, Search!46). 요청 하나의 최대 시간은 timeoutMs 하나로만 정한다. 이 PC·내부망 주소만 받는다 (D-026).
  * API: POST /api/chat, GET /api/tags, POST /api/show, GET /api/ps, GET /api/version, POST /api/generate(keep_alive 0 = 내림)
  */
 
@@ -50,28 +54,27 @@ export class OllamaClient implements LlmClient {
 
 	private async call(path: string, body?: unknown): Promise<Record<string, unknown>> {
 		const url = new URL(path, this.endpoint);
-		let response: Response;
+		let response: { status: number; text: string };
 		try {
-			response = await fetch(url, {
-				method: body === undefined ? 'GET' : 'POST',
-				headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-				body: body === undefined ? undefined : JSON.stringify(body),
-				signal: AbortSignal.timeout(this.timeoutMs)
-			});
+			response = await send(url, body, this.timeoutMs);
 		} catch (e) {
+			if (e instanceof TimeoutError)
+				throw new LlmError(
+					`Ollama 응답 시간 초과 (${this.endpoint.host}, ${Math.round(this.timeoutMs / 1000)}초): 모델이 아직 답을 내지 못함. 모델을 처음 올리거나 CPU로 돌면 느릴 수 있음`
+				);
 			const reason = e instanceof Error ? e.message : String(e);
 			throw new LlmError(
 				`Ollama에 연결하지 못함 (${this.endpoint.host}): ${reason}. Ollama가 실행 중인지 확인하세요`
 			);
 		}
-		const text = await response.text();
+		const text = response.text;
 		let data: Record<string, unknown> = {};
 		try {
 			data = obj(JSON.parse(text));
 		} catch {
 			// 오류 본문이 JSON이 아닐 수 있음
 		}
-		if (!response.ok) {
+		if (response.status < 200 || response.status >= 300) {
 			throw new LlmError(
 				`Ollama ${path} 실패 (${response.status}): ${str(data['error']) ?? text.slice(0, 200)}`,
 				response.status
@@ -181,4 +184,43 @@ export class OllamaClient implements LlmClient {
 			}
 		};
 	}
+}
+
+class TimeoutError extends Error {}
+
+/** 요청 하나 (본문이 있으면 POST JSON). timeoutMs 안에 응답이 끝나지 않으면 TimeoutError */
+function send(url: URL, body: unknown, timeoutMs: number): Promise<{ status: number; text: string }> {
+	return new Promise((resolve, reject) => {
+		const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8');
+		const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(
+			url,
+			{
+				method: payload === undefined ? 'GET' : 'POST',
+				headers:
+					payload === undefined
+						? {}
+						: { 'content-type': 'application/json', 'content-length': String(payload.length) }
+			},
+			(res) => {
+				const chunks: Buffer[] = [];
+				res.on('data', (c: Buffer) => chunks.push(c));
+				res.on('end', () => {
+					clearTimeout(timer);
+					resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') });
+				});
+				res.on('error', (e) => {
+					clearTimeout(timer);
+					reject(e);
+				});
+			}
+		);
+		const timer = setTimeout(() => {
+			req.destroy(new TimeoutError('timeout'));
+		}, timeoutMs);
+		req.on('error', (e) => {
+			clearTimeout(timer);
+			reject(e);
+		});
+		req.end(payload);
+	});
 }
