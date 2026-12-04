@@ -3268,10 +3268,14 @@ async function autoMain(
 	registry: ElementRegistry,
 	specNavs: ReadonlyMap<string, NavScreen>,
 	specFiles: readonly string[],
-	options: KeyMapOptions,
+	given: KeyMapOptions,
 	tcLimits: ReadonlyMap<string, number> = new Map(),
 	cases: readonly TcCase[] = []
 ): Promise<void> {
+	// 씨앗의 손 별칭(aliases)은 쓰지 않는다. 화면설계서 키 동작 문장이 콜아웃을 부른 다른 이름(영문 콜아웃의 한글 이름 등)을
+	// 배워 이동 지도·연결에 쓰고 자동 프로필에도 넣는다 — TC 문장이 같은 이름으로 부른다
+	const learned = learnAliases([...specNavs.values()], { ...given, aliases: {} });
+	const options: KeyMapOptions = { ...given, aliases: withLearnedAliases({}, learned) };
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 	const out = join(resolve(cwd, values.out), `auto-${stamp}`);
 	await mkdir(join(out, 'snapshots'), { recursive: true });
@@ -3804,8 +3808,6 @@ async function autoMain(
 			`- ${screen}: ${choice === null ? '고르지 못함' : `\`${choice.selector}\` (${choice.reason})`}${settled.note === '' ? '' : ` → ${settled.note}`}${settled.detect === choice?.selector ? '' : ` (\`${settled.detect}\`)`}`
 		);
 	}
-	// 화면설계서 키 동작 문장이 콜아웃을 부른 다른 이름(영문 콜아웃의 한글 이름 등)을 배워 둔다 — TC 문장이 같은 이름으로 부른다
-	const learned = learnAliases([...specNavs.values()], options);
 	if (learned.length > 0) auto.aliases = withLearnedAliases(auto.aliases ?? {}, learned);
 	const aliasRows = learned.map((l) => `- ${l.callout} = "${l.alias}" (근거: ${l.from.join(', ')})`);
 	const invalid = validateProfile(auto);
