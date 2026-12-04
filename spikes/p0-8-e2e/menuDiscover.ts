@@ -23,6 +23,8 @@ export interface MenuDiscoverOptions {
 	maxKeysToMenu: number;
 	/** 만든 메뉴 요소 이름 (진입 경로의 until) */
 	name: string;
+	/** 화면설계서 장이 메뉴 항목 글자를 이만큼(서로 다른 항목) 언급해야 그 장 제목을 메뉴의 다른 이름으로 본다 */
+	minSpecHits: number;
 }
 
 export const DEFAULT_MENU_DISCOVER_OPTIONS: MenuDiscoverOptions = {
@@ -30,7 +32,8 @@ export const DEFAULT_MENU_DISCOVER_OPTIONS: MenuDiscoverOptions = {
 	alignPx: 8,
 	maxItems: 16,
 	maxKeysToMenu: 4,
-	name: '메뉴 (자동)'
+	name: '메뉴 (자동)',
+	minSpecHits: 3
 };
 
 export interface DiscoveredMenu {
@@ -158,8 +161,53 @@ export function discoverMenu(
 	};
 }
 
+/** 화면설계서 한 장: 제목과 콜아웃 글자(이름·목업 글자·키 동작 설명) */
+export interface SpecChapterText {
+	screen: string;
+	title: string;
+	texts: readonly string[];
+}
+
+export interface MenuSpecName {
+	/** 메뉴의 다른 이름 (그 장 제목) */
+	name: string;
+	screen: string;
+	/** 그 장이 언급한 메뉴 항목 글자 */
+	items: string[];
+}
+
+const escape = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
- * 찾은 메뉴로 항목 진입: 메뉴 쪽 키 → 메뉴 줄을 따라 그 글자 항목까지 → OK. 메뉴 이름(TC "GNB")은 보지 않고
+ * 찾은 메뉴가 화면설계서의 어느 장인가 (TC가 "[◀] GNB 확장"처럼 메뉴를 장 제목으로 부른다).
+ * 메뉴 항목 글자(Home·Search…)를 서로 다른 것으로 가장 많이 언급하는 장이 하나뿐이고 minSpecHits개 이상이면
+ * 그 장 제목. 항목 글자는 영문·숫자 낱말 경계로만 맞춘다 ("My Luggage"가 "Luggage"에 맞지 않게). 못 정하면 null. 순수 함수
+ */
+export function menuSpecName(
+	items: readonly string[],
+	chapters: readonly SpecChapterText[],
+	options: MenuDiscoverOptions = DEFAULT_MENU_DISCOVER_OPTIONS
+): MenuSpecName | null {
+	// 한 글자 항목(계정 머리글자 등)은 아무 글에나 맞으므로 뺀다
+	const words = [...new Set(items.map(clean).filter((w) => w.length >= 2))].map((w) => ({
+		w,
+		re: new RegExp(`(?<![a-z0-9])${escape(w)}(?![a-z0-9])`)
+	}));
+	const scored = chapters
+		.filter((c) => c.title.trim() !== '')
+		.map((c) => {
+			const text = c.texts.map(clean).join('\n');
+			return { c, hit: words.filter(({ re }) => re.test(text)).map(({ w }) => w) };
+		})
+		.sort((a, b) => b.hit.length - a.hit.length);
+	const best = scored[0];
+	if (best === undefined || best.hit.length < options.minSpecHits) return null;
+	if ((scored[1]?.hit.length ?? 0) === best.hit.length) return null;
+	return { name: best.c.title.trim(), screen: best.c.screen, items: best.hit };
+}
+
+/**
+ * 찾은 메뉴로 항목 진입:메뉴 쪽 키 → 메뉴 줄을 따라 그 글자 항목까지 → OK. 메뉴 이름(TC "GNB")은 보지 않고
  * 항목 글자가 찾은 메뉴에 있을 때만 만든다. 새 요소 "메뉴: 항목"을 함께 돌려준다
  */
 export function discoveredEntry(

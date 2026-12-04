@@ -211,7 +211,8 @@ import {
 import type { AutoPlanItem, SectionStep } from './autoProfile';
 import { decodePng } from './png';
 import { menuEntry, menuItemById, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
-import { discoverMenu, discoveredEntry } from './menuDiscover';
+import { discoverMenu, discoveredEntry, menuSpecName } from './menuDiscover';
+import { staysOnScreen } from './stayOnScreen';
 import { entryReportText, gradeEntry, truthDetectProbe } from './entryGrade';
 import { deadEndLanding, landingScreen, linkedRatio, preferDataEntry, ratioText, reachCount } from './landing';
 import { stateEntry, stateTargets } from './stateEntry';
@@ -1668,6 +1669,30 @@ class Runner {
 		);
 	}
 
+	/**
+	 * 키를 누른 뒤에도 이 화면 안인가 (그 자리에서 목표로 갈지): 화면 표시가 목록 스크롤로 DOM에서 빠져도(가상 목록)
+	 * 포커스가 이 화면 콜아웃에 있고 그 요소를 같이 쓰는 다른 화면이 떠 있지 않으면 같은 화면 (stayOnScreen.ts)
+	 */
+	staysIn(o: Observation, screen: string): boolean {
+		const screens = Object.fromEntries(
+			Object.entries(this.ctx.profile.screens).map(([sc, def]) => [
+				sc,
+				{
+					callouts: Object.keys(def.callouts ?? {}).flatMap((n) => {
+						const e = this.ctx.registry.callout(sc, n);
+						return e === undefined ? [] : [e];
+					})
+				}
+			])
+		);
+		return staysOnScreen(
+			screen,
+			screens,
+			(e) => target(o, e),
+			(sc) => this.shown(o, sc)
+		);
+	}
+
 	/** 이 화면에 막 들어온 상태인가 (아직 아무 키도 안 누름) */
 	fresh(screen: string): boolean {
 		const cur = this.current;
@@ -1683,7 +1708,7 @@ class Runner {
 			// 앞 키를 누른 뒤에도 포커스가 이 화면 콜아웃 안이면 홈까지 가지 않고 그 자리에서 목표로 (확인당 키 수를 줄임).
 			// 화면이 바뀌었거나(OK) 화면 밖(GNB)·팝업이면, 또는 그 자리에서 못 가면 홈 → 진입 경로
 			// 앞에서 다시 열기가 실패했으면 화면 세션이 없다 (그때는 진입부터 다시)
-			if (this.current !== null && this.inScreen(await this.session.observe(), screen)) {
+			if (this.current !== null && this.staysIn(await this.session.observe(), screen)) {
 				const miss = await this.tryReach(screen, no, trail);
 				if (miss === null) return null;
 				record(
@@ -3431,6 +3456,19 @@ async function autoMain(
 		);
 		if (found !== null) {
 			menuName = found.name;
+			// 메뉴를 다루는 화면설계서 장(공통 영역, 예: "GNB")의 제목을 메뉴의 다른 이름으로 — TC가 "[◀] GNB 확장"처럼 부른다
+			const spec = menuSpecName(
+				found.items,
+				[...specNavs.values()].map((n) => ({
+					screen: n.screenId,
+					title: n.title == null ? '' : splitTitle(n.title).base,
+					texts: n.callouts.flatMap((c) => [...c.names, ...c.texts, ...Object.values(c.keys)])
+				}))
+			);
+			if (spec !== null) {
+				found.def = { ...found.def, names: [...(found.def.names ?? []), spec.name] };
+				console.log(`메뉴 이름 배움: "${spec.name}" (화면설계서 ${spec.screen}이 메뉴 항목 ${spec.items.length}개를 언급)`);
+			}
 			auto.elements = { ...auto.elements, [found.name]: found.def };
 			entryFor = (_m, i) => discoveredEntry(found, i);
 		}
