@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, counts, duration, labelOf, stepName } from '../api';
 import type { Planned, Run, Step } from '../api';
 import { go } from '../App';
+import { resultPath } from '../route';
 import { VIEW_STAGE_LABEL, isActive, logTone, sheetNames, shownTrail, trailChips, viewStage } from '../live';
 import type { StreamState, ViewStage } from '../live';
 import { Chip } from '../ui';
@@ -34,19 +35,38 @@ function Connection({ connected }: { connected: boolean }) {
 	);
 }
 
+/** 검수 중에 누른 끝난 단계: 화면을 떠나지 않고 그 자리에서 판정 이유와 캡처를 펼친다 */
+function StepDetail({ run, step }: { run: Run; step: Step }) {
+	return (
+		<div className="step-detail" onClick={(e) => e.stopPropagation()}>
+			<div className="small reason">
+				{step.explanation.split('\n').map((line, i) => (
+					<div key={i}>{line}</div>
+				))}
+			</div>
+			{step.screenshot !== null && <img src={api.fileUrl(run.id, step.screenshot)} alt={`${step.key} 캡처`} />}
+		</div>
+	);
+}
+
 /** 단계 목록: 지금 단계가 늘 보이게 따라 내려간다 */
 function StepList({
 	run,
 	planned,
 	byKey,
 	phase,
-	stepElapsed
+	stepElapsed,
+	open,
+	onPick
 }: {
 	run: Run;
 	planned: Planned[];
 	byKey: Map<string, Step>;
 	phase: string | null;
 	stepElapsed: number | null;
+	/** 펼친 단계 */
+	open: string | null;
+	onPick: (key: string) => void;
 }) {
 	const box = useRef<HTMLDivElement>(null);
 	useEffect(() => {
@@ -69,7 +89,7 @@ function StepList({
 					<div
 						key={p.key}
 						className={`item ${isCur ? 'current' : ''} ${s === undefined && !isCur ? 'waiting' : ''}`}
-						onClick={() => s !== undefined && go(`/result/${run.id}`)}
+						onClick={() => s !== undefined && onPick(p.key)}
 					>
 						<span className="k">{p.key}</span>
 						<span className="t">
@@ -82,6 +102,7 @@ function StepList({
 							)}
 						</span>
 						{s !== undefined ? <Chip status={s.status} /> : <Chip status={isCur ? 'running' : 'waiting'} />}
+						{s !== undefined && open === p.key && <StepDetail run={run} step={s} />}
 					</div>
 				);
 			})}
@@ -130,6 +151,7 @@ export function LiveRun({ stream }: { stream: StreamState }) {
 	const stage = viewStage(run, live, runId);
 	const active = isActive(stage);
 	const now = useNow(500, active);
+	const [open, setOpen] = useState<string | null>(null);
 
 	if (!connected && live === null) return <main className="page">불러오는 중…</main>;
 	if (run === null) {
@@ -173,6 +195,11 @@ export function LiveRun({ stream }: { stream: StreamState }) {
 		run.currentStartedAt == null ? null : Math.max(0, now - new Date(run.currentStartedAt).getTime());
 	const avg = run.steps.length === 0 ? 0 : elapsed / run.steps.length;
 	const remain = active && run.steps.length > 0 ? avg * (total - run.steps.length) : null;
+	// 끝난 단계를 누르면: 검수 중에는 그 자리에서 펼치고(화면을 떠나지 않음), 끝난 뒤에는 결과 페이지를 그 단계로 연다
+	const pick = (key: string): void => {
+		if (active) setOpen((o) => (o === key ? null : key));
+		else go(resultPath(run.id, key));
+	};
 	const flagged = run.steps.filter((s) => s.status === 'fail' || s.status === 'needs-review').reverse();
 	const own = live?.runId === run.id;
 	const stopable = own && live.running;
@@ -278,6 +305,8 @@ export function LiveRun({ stream }: { stream: StreamState }) {
 					byKey={byKey}
 					phase={run.phase ?? null}
 					stepElapsed={stepElapsed}
+					open={open}
+					onPick={pick}
 				/>
 
 				<div>
@@ -394,8 +423,8 @@ export function LiveRun({ stream }: { stream: StreamState }) {
 					{flagged.map((s) => (
 						<div
 							key={s.key}
-							className={`qcard ${s.status === 'fail' ? 'fail' : ''} fresh`}
-							onClick={() => go(`/result/${run.id}`)}
+							className={`qcard ${s.status === 'fail' ? 'fail' : ''} ${open === s.key ? 'open' : ''} fresh`}
+							onClick={() => pick(s.key)}
 						>
 							<div style={{ flex: 1 }}>
 								<div className="row">
@@ -403,9 +432,15 @@ export function LiveRun({ stream }: { stream: StreamState }) {
 									<Chip status={s.status} />
 								</div>
 								<div className="t">{labelOf(run, s)}</div>
-								<div className="small muted">{s.explanation.split('\n')[0]}</div>
+								{open === s.key ? (
+									<StepDetail run={run} step={s} />
+								) : (
+									<div className="small muted">{s.explanation.split('\n')[0]}</div>
+								)}
 							</div>
-							{s.screenshot !== null && <img src={api.fileUrl(run.id, s.screenshot)} alt="" />}
+							{s.screenshot !== null && open !== s.key && (
+								<img src={api.fileUrl(run.id, s.screenshot)} alt="" />
+							)}
 						</div>
 					))}
 				</div>
