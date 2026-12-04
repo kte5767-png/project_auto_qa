@@ -77,6 +77,8 @@ export interface RunCross {
 	disagree: number;
 	uncertain: number;
 	changed: string[];
+	/** 확인 필요 조건인데 AI에 묻지 않은 것과 이유 (이 기능 이전 실행에는 없음) */
+	notAsked?: { key: string; clause: string; kind: string; reason: string }[];
 	ms: number;
 }
 

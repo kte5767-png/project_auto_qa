@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { KEY_LABEL, STATUS_LABEL, api, counts, duration, finalStatus, labelOf, runMs, when } from '../api';
 import type { Run, Step, StepHistoryEntry, StepStatus } from '../api';
 import { go } from '../App';
-import { aiText, aiWork, crossFor, itemRelation, runCrossText, stepCrossChip } from '../cross';
+import { aiText, aiWork, crossFor, isReviewOpinion, itemRelation, runCrossText, stepCrossChip } from '../cross';
 import { reviewGuide } from '../review';
 import type { ReviewGuide } from '../review';
 import { Chip, Deco, DistBar, SectionTitle } from '../ui';
@@ -174,17 +174,15 @@ export function Result({ id, step: wanted = null }: { id: string | null; step?: 
 											<li key={i}>{r}</li>
 										))}
 									</ul>
-									{(s.cross?.items ?? [])
-										.filter((i) => itemRelation(i) === 'opinion')
-										.map((i, n) => (
-											<div key={n} className="small" style={{ marginTop: 4 }}>
-												<span className="chip running">로컬 AI 의견</span> {i.clause} —{' '}
-												{aiText(i.ai)}
-												{i.ai !== null && i.ai.reason !== '' && (
-													<span className="muted"> · {i.ai.reason}</span>
-												)}
-											</div>
-										))}
+									{(s.cross?.items ?? []).filter(isReviewOpinion).map((i, n) => (
+										<div key={n} className="small" style={{ marginTop: 4 }}>
+											<span className="chip running">로컬 AI 의견</span> {i.clause} —{' '}
+											{aiText(i.ai)}
+											{i.ai !== null && i.ai.reason !== '' && (
+												<span className="muted"> · {i.ai.reason}</span>
+											)}
+										</div>
+									))}
 									<div className="small muted" style={{ marginTop: 6 }}>
 										{g.method[0]} · 단계 상세에서 확인 방법 보기
 									</div>
@@ -502,6 +500,18 @@ function AiWorkCard({ run, onPick }: { run: Run; onPick: (key: string) => void }
 								</li>
 							))}
 						</ul>
+					)}
+					{w.notAsked.length > 0 && (
+						<div className="small muted" style={{ marginTop: 8 }}>
+							확인 필요지만 AI에 묻지 않은 조건 {w.notAsked.length}개:
+							<ul style={{ margin: '4px 0 0', paddingLeft: 18, lineHeight: 1.6 }}>
+								{w.notAsked.map((n, k) => (
+									<li key={k}>
+										{n.key} <b>{n.clause}</b> — {n.reason}
+									</li>
+								))}
+							</ul>
+						</div>
 					)}
 					<div className="small muted" style={{ marginTop: 6 }}>
 						AI 의견은 참고용입니다. 확인 필요 단계는 AI가 통과로 봐도 확인 필요로 남깁니다 · 의견은 결과 TC

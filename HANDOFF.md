@@ -16,6 +16,9 @@
 - **웹 기본값: 로컬 AI 교차 확인 켬, 예산 5분**(`aiBudgetMin` → `tc.ts --ai-budget-min`). 단 `out/web-settings.json`에 예전에 `aiCheck:false`가 저장돼 있으면 그 값이 이김 → 새 검수 화면에서 체크박스를 켜면 됨. CLI(`pnpm spike:tc-run`) 기본은 그대로 꺼짐(측정 스크립트 회귀 없음).
 - 검사: `pnpm check` 통과(109파일·861테스트). 가짜 Ollama로 흐름·연결 실패 모두 테스트. 실제 gemma4:e4b로 Search 시트 확인은 **아직 사용자 PC에서 안 돌림**(이 클라우드에는 Ollama·회사 TC 없음).
 
+- **PC 실측(12-04, gemma4:e4b, CPU 100%) 뒤 보완 (PR 후속)**: 실제 Search 결과(tc-2026-12-04T06-45-58)로 경로는 오류 없이 돌고 판정 변경 0, 엑셀 쓰기 정상. 그러나 ① 확인 필요 3단계(10·31 motion, 34 "보이지 않음")는 설계상 AI에 묻지 않아 의견이 0 → 이제 리포트·웹에 "확인 필요지만 AI에 묻지 않은 조건 + 이유"를 남김(`ai-review.ts` `unaskedReviews`, `CrossRunSummary.notAsked`) ② AI "판단 불가"도 의견 줄로 남김 ③ 그림 두 장 답이 5분을 넘자 Node fetch(undici headersTimeout 5분)가 끊어 "연결 못 함"으로 잘못 보임 → `OllamaClient`를 node:http로 바꿔 `timeoutMs`(기본 10분)만 적용, 시간 초과는 "응답 시간 초과"로 표시. CPU에서 조건 하나 약 50초(Search 51개 전부 ≈ 45분), 기본 예산 5분이면 확인 필요 조건 + 교차 확인 몇 개.
+- PC 주의: 기본 node가 Volta v16이라 pnpm이 안 돎 → `C:\Program Files\nodejs`(v26)를 PATH 앞에.
+
 **다음 할 일**: ① 사용자 PC에서 Search 시트를 교차 확인 켜고 한 번 실행 → 엑셀 Issue Detail·웹 카드에 AI 의견이 붙는지, 판정(18/23·틀린 Pass 0)이 그대로인지 확인 ② 아래 "웹에서 자동 프로필" 상태의 할 일 순서 그대로. 웹 자동 프로필(PR #56)과 함께 머지됨 — 자동 프로필로 만든 검수에도 같은 교차 확인 옵션이 붙는지 PC에서 같이 확인.
 
 ### ★ 2026-12-04 오후 최신 상태 — 웹에서 자동 프로필 만들기 → 확인 → 검수 (할 일 ①) 끝남

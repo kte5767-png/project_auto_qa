@@ -76,8 +76,10 @@ export interface AiWork {
 	agree: number;
 	disagree: number;
 	uncertain: number;
-	/** 코드가 정하지 못한 조건(확인 필요)에 붙은 AI 의견 */
+	/** 코드가 정하지 못한 조건(확인 필요)에 붙은 AI 의견 (판단 불가 포함) */
 	opinions: AiOpinionRow[];
+	/** 확인 필요인데 AI에 묻지 않은 조건과 이유 */
+	notAsked: { key: string; clause: string; reason: string }[];
 	/** 불일치라 확인 필요로 바뀐 단계 */
 	changed: string[];
 }
@@ -94,19 +96,27 @@ export function aiWork(steps: readonly Step[], run: RunCross | null | undefined)
 		disagree: 0,
 		uncertain: 0,
 		opinions: [],
+		notAsked: (run?.notAsked ?? []).map((n) => ({ key: n.key, clause: n.clause, reason: n.reason })),
 		changed: []
 	};
 	for (const s of steps) {
 		if (s.cross === undefined) continue;
 		if (s.cross.changed) w.changed.push(s.key);
 		for (const i of s.cross.items) {
+			if (isReviewOpinion(i) && i.ai !== null) {
+				w.opinions.push({ key: s.key, clause: i.clause, text: aiText(i.ai), reason: i.ai.reason });
+				continue;
+			}
 			const rel = itemRelation(i);
 			if (rel === 'agree') w.agree++;
 			else if (rel === 'disagree') w.disagree++;
-			else if (rel === 'opinion' && i.ai !== null)
-				w.opinions.push({ key: s.key, clause: i.clause, text: aiText(i.ai), reason: i.ai.reason });
 			else if (i.ai !== null) w.uncertain++;
 		}
 	}
 	return w;
+}
+
+/** 코드가 정하지 못한 조건에 AI가 답한 것 (통과·실패·판단 불가 모두, 오류·못 물음은 빼고) */
+export function isReviewOpinion(item: CrossItem): boolean {
+	return item.mode === 'review' && item.ai !== null && item.ai.verdict !== null;
 }
