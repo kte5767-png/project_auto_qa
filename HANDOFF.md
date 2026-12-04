@@ -18,6 +18,12 @@
 - 검사: lint·typecheck 통과, 바뀐 파일 prettier(`--end-of-line auto`) 통과, 테스트 910/912 (실패 2개는 예전부터 PC 전용: history.test 로캘, db.test 부하 타임아웃).
 - **남은 것 (사용자: 다음에)**: Search!34(4.4 팝업) 키 76번·홈 복귀 9번 — 키가 팝업을 닫으면 홈부터 다시 엶. 앞 화면(4.2 ⑤)에서 OK만으로 다시 여는 "진입 경로 일부 다시 밟기"가 필요. 결정로그 반영 필요: staysOnScreen(표시가 사라진 같은 화면), menuSpecName(메뉴 이름을 화면설계서 장에서 배움).
 
+### ★ 2026-12-04 밤(22시) 최신 상태 — 웹 화면 색·다크 모드 (PR #62·#64 → `feat/auto-profile-no-seed`, 웹만)
+
+- PR #62: 페이지 머리를 남색 띠(판넬 사선 SVG)로, 수치 카드 흰 바탕 + 판정 색 줄, 처리 과정 번호 타임라인, 바탕을 한 단계 진하게(`styles.css` 맨 아래 덮어쓰기 덩어리). 사용자 취향: 그라데이션·빛 번짐·격자·유리 효과는 "AI스럽다"고 싫어함.
+- PR #64: 다크 모드. 헤더 오른쪽 버튼, 처음엔 OS 설정, 고르면 localStorage(`focusproof-theme`) 기억. `index.html` 인라인 스크립트로 첫 화면부터 적용, 규칙은 `src/theme.ts`(테스트). `html[data-theme='dark']`에서 색 변수만 바꾸고 남색으로 칠하던 면은 `--fill`. 사용자 확정 톤: 색은 그대로, 채도는 선명하게(짙은 남색 바탕 #151a2d·판 #1d2440·파랑 #3d6ef2·흰 제목). 내려받는 결과 보고서 HTML은 아직 밝은 화면만.
+- 캡처 확인은 클라우드에서 가짜 실행 3개로 함(실제 PC 검수로는 안 봄). 클라우드에서 캡처할 땐 npm `pretendard` 패키지 otf를 `~/.local/share/fonts`에 넣어야 글꼴이 맞음(jsdelivr 막힘).
+
 ### ★ 2026-12-04 밤 최신 상태 — 검수 웹 화면 다듬기 (브랜치 `feat/web-ui-polish` → `feat/auto-profile-no-seed`, 웹만 바뀜)
 
 사용자 요청(12-04): 로고·이름이 별로, 헤더 '로컬 PC · 로컬 LLM만 사용'과 footer '규칙 기반 판정 + 로컬 AI 보조 …' 삭제, 실시간 미리보기 키우기, 실행 중 미리보기 아래에 진행 중 단계 카드(단계 목록 누르면 그 단계로), 결과 보고서 HTML이 txt 같음.
@@ -399,3 +405,4 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 - 2026-12-03 Claude: Search!34 틀린 Fail 두 원인 고침 — ① 콜아웃이 팝업 전체 하나뿐인 화면에서 키 문장의 따옴표 이름을 그 콜아웃 목업 글자 속 항목으로 읽어 제자리를 기대함 → 누르기 전 요소가 목록이 아니면 이름으로 다른 요소(팝업을 연 4.2 ⑤)를 찾음(`common.ts` checkSpecMove, `specMove.test.ts`) ② 켜고 끈 상태 결과는 늦게 그려지거나 사라질 수 있어 판정이 바뀔 쪽으로 `timing.consequenceWaitMs`(기본 5초)까지 기다림.
 - 2026-12-03 Claude: Search!34 남은 조건 — "이전 기록이 있을 경우 보여줌"에서 켜짐 뒤 영역이 아예 없으면 꺼 둔 동안 지워졌는지 가릴 수 없어 Fail 대신 확인 필요(`consequence.ts`). PC 자료: 꺼짐 뒤 4.2 재진입에서 영역 없음(Pass), 켜짐 뒤에도 없음 — 앱이 꺼짐에서 기록을 지우는 것으로 보임. generality.sh 기준 폴더가 없으면 비교를 건너뛰고 적음.
 - 2026-12-04 Claude: 검수 웹 화면 다듬기 — 이름 FocusProof, 로고·로컬 문구·footer 문구 삭제, 미리보기 확대 + 진행 중 단계 카드(단계 목록으로 전환, `focusedStep`), 결과 보고서 CSS. 웹만 바뀜.
+- 2026-12-04 Claude: 웹 화면 색 정리(PR #62)와 다크 모드(PR #64, 헤더 버튼·OS 설정 따름·선명한 채도). 웹만 바뀜.
