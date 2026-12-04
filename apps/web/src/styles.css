@@ -1284,3 +1284,151 @@ th {
 .stats > .stat {
 	background: linear-gradient(180deg, color-mix(in srgb, var(--tone, var(--navy)) 7%, #fff) 0%, #fff 70%);
 }
+
+/* 밝기 바꾸기 버튼 (헤더 오른쪽) */
+.theme-toggle {
+	padding: 6px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--line);
+	background: transparent;
+	color: var(--gray);
+	font-size: 12px;
+	font-weight: 600;
+}
+.theme-toggle:hover {
+	color: var(--navy);
+	border-color: var(--navy);
+}
+
+/* ───────────────────────────────────────────────
+   어두운 화면 (html[data-theme='dark']). 색 이름은 그대로 두고 값만 바꾼다:
+   --navy는 글자·강조색(밝은 남청)이 되고, 남색으로 칠하던 면은 --fill로 따로 칠한다
+   ─────────────────────────────────────────────── */
+:root[data-theme='dark'] {
+	color-scheme: dark;
+	--navy: #b8cbf0;
+	--blue: #7fa6f2;
+	--light: #1e2a42;
+	--line: #2a3650;
+	--bg: #0e1420;
+	--gray: #98a3b9;
+	--ink: #e2e7f0;
+	--card: #161e2f;
+	--wait: #364259;
+	--pass: #3fb67f;
+	--fail: #ec6a6a;
+	--review: #e9b232;
+	--fill: #284a92;
+	--shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+	--navy-tone: linear-gradient(120deg, #0d1a36 0%, #132755 55%, #1a3268 100%);
+}
+:root[data-theme='dark'] body {
+	background: var(--bg);
+}
+:root[data-theme='dark'] .top {
+	background: rgba(14, 20, 32, 0.92);
+}
+:root[data-theme='dark'] .brand {
+	color: #e2e7f0;
+}
+
+/* 남색으로 칠하던 면 → --fill, 그 위 글자는 흰색 */
+:root[data-theme='dark'] .btn.primary,
+:root[data-theme='dark'] .tag,
+:root[data-theme='dark'] .tag.strong,
+:root[data-theme='dark'] .key,
+:root[data-theme='dark'] .stepbadge,
+:root[data-theme='dark'] .nav a.on,
+:root[data-theme='dark'] .process .p::before {
+	background: var(--fill);
+	border-color: var(--fill);
+	color: #fff;
+}
+:root[data-theme='dark'] .key.dim {
+	background: var(--light);
+	color: var(--navy);
+}
+:root[data-theme='dark'] .page > .hero::before {
+	background-color: #0d1a36;
+}
+:root[data-theme='dark'] .page > .hero .btn.primary {
+	background: #e2e7f0;
+	border-color: #e2e7f0;
+	color: #0b2559;
+}
+
+/* 흰 바탕이던 면 → 카드색 */
+:root[data-theme='dark'] .btn,
+:root[data-theme='dark'] .stat,
+:root[data-theme='dark'] .stat.white,
+:root[data-theme='dark'] .stats > .stat.review,
+:root[data-theme='dark'] .file,
+:root[data-theme='dark'] .env,
+:root[data-theme='dark'] .process .p {
+	background-color: var(--card);
+}
+:root[data-theme='dark'] .card,
+:root[data-theme='dark'] .stat {
+	border-color: var(--line);
+}
+:root[data-theme='dark'] .stats > .stat {
+	background: linear-gradient(
+		180deg,
+		color-mix(in srgb, var(--tone, var(--navy)) 12%, var(--card)) 0%,
+		var(--card) 70%
+	);
+}
+:root[data-theme='dark'] .process .p::before {
+	box-shadow: 0 0 0 4px var(--bg);
+}
+:root[data-theme='dark'] .file.off,
+:root[data-theme='dark'] input[type='text'],
+:root[data-theme='dark'] textarea,
+:root[data-theme='dark'] select,
+:root[data-theme='dark'] th,
+:root[data-theme='dark'] .bar,
+:root[data-theme='dark'] .chip.waiting,
+:root[data-theme='dark'] .key.act.dim {
+	background: #1a2337;
+	color: var(--ink);
+}
+:root[data-theme='dark'] th {
+	color: var(--gray);
+}
+:root[data-theme='dark'] tr.click:hover td {
+	background: #1b2539;
+}
+
+/* 판정 색 옅은 바탕 → 어두운 판정 색 */
+:root[data-theme='dark'] .chip.pass,
+:root[data-theme='dark'] .conn.on {
+	background: rgba(63, 182, 127, 0.16);
+}
+:root[data-theme='dark'] .chip.fail,
+:root[data-theme='dark'] .failitem.sel,
+:root[data-theme='dark'] tr.bad td {
+	background: rgba(236, 106, 106, 0.14);
+}
+:root[data-theme='dark'] .chip.needs-review,
+:root[data-theme='dark'] .conn,
+:root[data-theme='dark'] .stat.review {
+	background-color: rgba(233, 178, 50, 0.14);
+}
+:root[data-theme='dark'] .chip.needs-review,
+:root[data-theme='dark'] .conn,
+:root[data-theme='dark'] .verdict-needs-review {
+	color: var(--review);
+}
+:root[data-theme='dark'] .btn.danger {
+	border-color: rgba(236, 106, 106, 0.45);
+}
+:root[data-theme='dark'] .file.ok {
+	border-color: rgba(63, 182, 127, 0.5);
+}
+:root[data-theme='dark'] .card.click:hover,
+:root[data-theme='dark'] .qcard:hover {
+	border-color: #3a4a6b;
+}
+:root[data-theme='dark'] .stats > .stat {
+	border-top-color: var(--tone, var(--blue));
+}
