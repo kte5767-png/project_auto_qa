@@ -51,6 +51,10 @@ describe('learnAliases', () => {
 		const known: NavScreen = { ...SCREEN, callouts: [...SCREEN.callouts, c('9', '추천 단어', 900, {}, 2000)] };
 		expect(learnAliases([known])).toEqual([]);
 	});
+	it('다른 화면에 비슷한 이름의 콜아웃이 있어도 근거 화면에 없으면 배운다', () => {
+		const other: NavScreen = { screenId: '9.6', title: '결과', callouts: [c('3', '추천 단어 목록', 0)] };
+		expect(learnAliases([SCREEN, other]).map((l) => l.callout)).toEqual(['Suggested Words']);
+	});
 	it('배운 이름을 aliases에 더한다 (있던 대응은 그대로)', () => {
 		const learned = learnAliases([SCREEN]);
 		expect(withLearnedAliases({ VKB: ['키보드'] }, learned)).toEqual({

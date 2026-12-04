@@ -47,7 +47,8 @@ export function learnAliases(
 			seen.set(key, entry);
 		}
 	}
-	const names = screens.flatMap((s) => s.callouts.flatMap((c) => c.names));
+	const namesOn = (ids: ReadonlySet<string>): string[] =>
+		screens.filter((s) => ids.has(s.screenId ?? '?')).flatMap((s) => s.callouts.flatMap((c) => c.names));
 	const out: LearnedAlias[] = [];
 	for (const e of seen.values()) {
 		const ranked = [...e.targets].sort((a, b) => b[1].length - a[1].length);
@@ -56,8 +57,10 @@ export function learnAliases(
 		const [callout, from] = top;
 		const against = rest.reduce((n, [, f]) => n + f.length, 0);
 		if (from.length < minEvidence || from.length <= against) continue;
-		// 이미 어떤 콜아웃 이름과 맞는 이름이면 배울 것이 없다 (이름 대응이 애매해서 못 정한 경우는 건드리지 않음)
-		if (names.some((n) => nameScore(e.alias, n, options) >= options.minNameScore)) continue;
+		// 근거 문장이 나온 화면에 이미 이 이름과 맞는 콜아웃이 있으면 배우지 않는다 (이름 대응이 애매해서 못 정한 경우는 건드리지 않음).
+		// 이동 지도처럼 같은 화면 콜아웃만 본다 — 다른 화면의 비슷한 이름("추천 키워드")은 이 화면 문장이 부른 대상이 아니다
+		const ids = new Set(from.map((f) => f.slice(0, f.lastIndexOf(' '))));
+		if (namesOn(ids).some((n) => nameScore(e.alias, n, options) >= options.minNameScore)) continue;
 		out.push({ callout, alias: e.alias, from });
 	}
 	return out;
