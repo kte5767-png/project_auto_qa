@@ -92,8 +92,7 @@ export function Result({ id, step: wanted = null }: { id: string | null; step?: 
 					<div className="eyebrow">QA REPORT</div>
 					<h1>검수 결과</h1>
 					<p className="sub">
-						<b style={{ color: 'var(--navy)' }}>{run.tc}</b> · {when(run.startedAt)} · 소요{' '}
-						{duration(runMs(run))} · 브라우저 · {run.url}
+						<b>{run.tc}</b> · {when(run.startedAt)} · 소요 {duration(runMs(run))} · 브라우저 · {run.url}
 					</p>
 					{run.storedIn !== undefined && run.storedIn !== null && (
 						<p className="small" style={{ margin: '6px 0 0' }}>

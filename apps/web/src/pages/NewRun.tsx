@@ -140,12 +140,16 @@ export function NewRun({ running, stream }: { running: boolean; stream: StreamSt
 	return (
 		<main className="page">
 			<Deco />
-			<div className="small muted">홈 › 새 검수</div>
-			<h1>새 검수</h1>
-			<p className="sub">
-				TC 엑셀, UX 시나리오, 앱 주소만 있으면 앱 프로필을 자동으로 만들고, 리모컨 조작부터 판정, TC 기록까지
-				진행합니다.
-			</p>
+			<div className="hero slim">
+				<div>
+					<div className="eyebrow">NEW QA RUN</div>
+					<h1>새 검수</h1>
+					<p className="sub">
+						TC 엑셀, UX 시나리오, 앱 주소만 있으면 앱 프로필을 자동으로 만들고, 리모컨 조작부터 판정, TC
+						기록까지 진행합니다.
+					</p>
+				</div>
+			</div>
 
 			<div className="grid2" style={{ marginTop: 12 }}>
 				<div>

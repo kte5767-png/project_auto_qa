@@ -1053,3 +1053,337 @@ input[type='text'] {
 	text-align: right;
 	font-weight: 700;
 }
+
+/* ───────────────────────────────────────────────
+   시각 강조 (2026-12-04): 단조로운 화면에 깊이와 색을 더한다.
+   위 규칙은 그대로 두고 여기서만 덮어쓴다 (되돌리기 쉽게)
+   ─────────────────────────────────────────────── */
+:root {
+	--accent: #2f6fe0;
+	--accent-2: #5b8cff;
+	--violet: #6b5bd2;
+	--shadow-sm: 0 1px 2px rgba(11, 37, 89, 0.05);
+	--shadow: 0 1px 2px rgba(11, 37, 89, 0.04), 0 8px 24px rgba(11, 37, 89, 0.07);
+	--shadow-lg: 0 2px 4px rgba(11, 37, 89, 0.06), 0 16px 40px rgba(11, 37, 89, 0.12);
+}
+
+body {
+	background:
+		radial-gradient(1200px 500px at 85% -10%, rgba(47, 111, 224, 0.08), transparent 60%),
+		radial-gradient(900px 400px at -10% 30%, rgba(107, 91, 210, 0.05), transparent 60%), var(--bg);
+	background-attachment: fixed;
+}
+
+/* 헤더: 글자 로고에 그라데이션, 지금 메뉴는 남색 알약 */
+.brand {
+	background: linear-gradient(90deg, var(--navy), var(--accent));
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+}
+.nav a {
+	transition:
+		background 0.15s,
+		color 0.15s;
+}
+.nav a:hover {
+	background: #eef3fb;
+	color: var(--navy);
+}
+.nav a.on {
+	background: var(--navy);
+	color: #fff;
+	box-shadow: 0 4px 12px rgba(11, 37, 89, 0.25);
+}
+.nav a.on .dot {
+	background: #9fc0ff;
+}
+
+/* 페이지 머리: 화면 폭 전체의 남색 띠 (아래 카드가 띠에 반쯤 걸치게) */
+.page > .deco {
+	display: none;
+}
+.page > .hero {
+	padding: 8px 0 18px;
+	margin-bottom: 28px;
+}
+.page > .hero::before {
+	content: '';
+	position: absolute;
+	z-index: -1;
+	left: 50%;
+	width: 100vw;
+	transform: translateX(-50%);
+	top: -36px;
+	bottom: -96px;
+	background:
+		radial-gradient(520px 260px at 82% 10%, rgba(91, 140, 255, 0.35), transparent 70%),
+		radial-gradient(420px 220px at 12% 120%, rgba(107, 91, 210, 0.35), transparent 70%),
+		linear-gradient(135deg, #0b2559 0%, #10306f 55%, #163d86 100%);
+}
+.page > .hero::after {
+	/* 옅은 격자 무늬 */
+	content: '';
+	position: absolute;
+	z-index: -1;
+	left: 50%;
+	width: 100vw;
+	transform: translateX(-50%);
+	top: -36px;
+	bottom: -96px;
+	background-image:
+		linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+		linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+	background-size: 40px 40px;
+	mask-image: linear-gradient(90deg, transparent, #000 40%, #000 70%, transparent);
+	pointer-events: none;
+}
+.page > .hero ~ * {
+	position: relative;
+	z-index: 2;
+}
+.page > .hero h1,
+.page > .hero h1 * {
+	color: #fff;
+}
+.page > .hero .sub,
+.page > .hero .muted,
+.page > .hero .small {
+	color: #c9d6ee;
+}
+.page > .hero .sub b,
+.page > .hero b {
+	color: #fff;
+}
+.page > .hero .eyebrow {
+	color: #9fc0ff;
+}
+.page > .hero .eyebrow::before {
+	background: #9fc0ff;
+}
+.page > .hero .btn {
+	background: rgba(255, 255, 255, 0.1);
+	border-color: rgba(255, 255, 255, 0.25);
+	color: #fff;
+	backdrop-filter: blur(4px);
+}
+.page > .hero .btn:hover {
+	background: rgba(255, 255, 255, 0.18);
+}
+.page > .hero .btn.primary {
+	background: linear-gradient(135deg, var(--accent-2), var(--accent));
+	border-color: transparent;
+	box-shadow: 0 6px 18px rgba(47, 111, 224, 0.45);
+}
+
+/* 머리 아래로 카드가 걸치지 않는 페이지 (바로 아래가 구역 제목) */
+.page > .hero.slim::before,
+.page > .hero.slim::after {
+	bottom: 0;
+}
+.page > .hero.slim {
+	margin-bottom: 40px;
+}
+
+/* 내용이 짧아도 바닥글이 화면 아래에 */
+#root {
+	min-height: 100vh;
+	display: flex;
+	flex-direction: column;
+}
+#root > main {
+	flex: 1;
+	width: 100%;
+}
+
+/* 버튼 */
+.btn {
+	transition:
+		transform 0.12s,
+		box-shadow 0.15s,
+		background 0.15s;
+}
+.btn:not(:disabled):hover {
+	transform: translateY(-1px);
+	box-shadow: var(--shadow);
+}
+.btn.primary {
+	background: linear-gradient(135deg, #16408a, var(--navy));
+}
+
+/* 카드: 그림자로 깊이 */
+.card {
+	border-radius: 14px;
+	box-shadow: var(--shadow);
+	border-color: #e3eaf5;
+}
+.card.click,
+tr.click,
+.qcard,
+.rcard {
+	transition:
+		transform 0.12s,
+		box-shadow 0.15s,
+		background 0.15s;
+}
+.card.click:hover,
+.qcard:hover {
+	transform: translateY(-2px);
+	box-shadow: var(--shadow-lg);
+}
+tr.click:hover td {
+	background: #f5f8fe;
+}
+
+/* 수치 카드: 흰 바탕 + 색 줄 + 구석의 옅은 원 */
+.stat {
+	position: relative;
+	overflow: hidden;
+	background: #fff;
+	border: 1px solid #e3eaf5;
+	border-radius: 14px;
+	box-shadow: var(--shadow);
+	--tone: var(--accent);
+}
+.stat::before {
+	content: '';
+	position: absolute;
+	left: 0;
+	top: 0;
+	right: 0;
+	height: 4px;
+	background: linear-gradient(90deg, var(--tone), transparent);
+}
+.stat::after {
+	content: '';
+	position: absolute;
+	right: -30px;
+	bottom: -40px;
+	width: 120px;
+	height: 120px;
+	border-radius: 50%;
+	background: var(--tone);
+	opacity: 0.07;
+}
+.stats > .stat:nth-child(2) {
+	--tone: var(--pass);
+}
+.stats > .stat:nth-child(3) {
+	--tone: var(--review);
+}
+.stats > .stat:nth-child(4) {
+	--tone: var(--violet);
+}
+.stat.pass {
+	--tone: var(--pass);
+}
+.stat.fail {
+	--tone: var(--fail);
+}
+.stat.review {
+	--tone: var(--review);
+	background: #fff;
+	border-color: #e3eaf5;
+}
+.stat.notrun {
+	--tone: #8e98ab;
+}
+.stat .label {
+	color: var(--gray);
+}
+
+/* 구역 제목: 선이 오른쪽으로 옅어짐 */
+.section-title::before {
+	width: 4px;
+	border-radius: 2px;
+	background: linear-gradient(180deg, var(--accent), var(--navy));
+}
+.section-title .rule {
+	background: linear-gradient(90deg, rgba(11, 37, 89, 0.35), transparent);
+	opacity: 1;
+}
+
+/* 처리 과정: 번호가 이어지는 세로 타임라인 */
+.process {
+	position: relative;
+	counter-reset: step;
+}
+.process::before {
+	content: '';
+	position: absolute;
+	left: 19px;
+	top: 24px;
+	bottom: 24px;
+	width: 2px;
+	background: linear-gradient(180deg, var(--accent), var(--violet));
+	opacity: 0.35;
+}
+.process .p {
+	position: relative;
+	background: #fff;
+	border: 1px solid #e3eaf5;
+	box-shadow: var(--shadow-sm);
+	padding: 14px 16px 14px 56px;
+}
+.process .p::before {
+	counter-increment: step;
+	content: counter(step);
+	position: absolute;
+	left: 8px;
+	top: 14px;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	font-size: 12px;
+	font-weight: 800;
+	color: #fff;
+	background: linear-gradient(135deg, var(--accent-2), var(--navy));
+	box-shadow: 0 0 0 4px #fff;
+}
+.process .p .stepbadge {
+	display: none;
+}
+.process .p b {
+	margin-top: 0;
+}
+
+/* 칩·태그 조금 더 또렷하게 */
+.chip {
+	font-weight: 700;
+}
+.tag {
+	box-shadow: inset 0 0 0 1px rgba(11, 37, 89, 0.06);
+}
+
+/* 분포 막대: 둥글게 */
+.bar,
+.segments span {
+	border-radius: 999px;
+}
+
+/* 검수 중: 미리보기 화면에 살짝 빛 */
+.screen {
+	box-shadow:
+		0 0 0 1px rgba(255, 255, 255, 0.04) inset,
+		0 12px 32px rgba(13, 22, 38, 0.35);
+}
+
+/* 바닥글 */
+.foot {
+	background: linear-gradient(135deg, #0b2559, #132f69);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.btn,
+	.card.click,
+	.qcard {
+		transition: none;
+	}
+	.btn:not(:disabled):hover,
+	.card.click:hover,
+	.qcard:hover {
+		transform: none;
+	}
+}
