@@ -1307,7 +1307,7 @@ th {
 :root[data-theme='dark'] {
 	color-scheme: dark;
 	--navy: #a9bce0;
-	--blue: #6d93dc;
+	--blue: #5677b5;
 	--light: #18223a;
 	--line: #222c40;
 	--bg: #090d15;
@@ -1315,9 +1315,9 @@ th {
 	--ink: #cfd6e2;
 	--card: #111725;
 	--wait: #2c3649;
-	--pass: #36a874;
-	--fail: #d96262;
-	--review: #d6a22c;
+	--pass: #2b8460;
+	--fail: #b45252;
+	--review: #a9842f;
 	--fill: #1b3363;
 	--shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 	--navy-tone: linear-gradient(120deg, #0b111e 0%, #0d1628 55%, #101c33 100%);
@@ -1419,17 +1419,17 @@ th {
 /* 판정 색 옅은 바탕 → 어두운 판정 색 */
 :root[data-theme='dark'] .chip.pass,
 :root[data-theme='dark'] .conn.on {
-	background: rgba(63, 182, 127, 0.16);
+	background: rgba(43, 132, 96, 0.18);
 }
 :root[data-theme='dark'] .chip.fail,
 :root[data-theme='dark'] .failitem.sel,
 :root[data-theme='dark'] tr.bad td {
-	background: rgba(236, 106, 106, 0.14);
+	background: rgba(180, 82, 82, 0.16);
 }
 :root[data-theme='dark'] .chip.needs-review,
 :root[data-theme='dark'] .conn,
 :root[data-theme='dark'] .stat.review {
-	background-color: rgba(233, 178, 50, 0.14);
+	background-color: rgba(169, 132, 47, 0.16);
 }
 :root[data-theme='dark'] .chip.needs-review,
 :root[data-theme='dark'] .conn,
@@ -1437,10 +1437,10 @@ th {
 	color: var(--review);
 }
 :root[data-theme='dark'] .btn.danger {
-	border-color: rgba(236, 106, 106, 0.45);
+	border-color: rgba(180, 82, 82, 0.5);
 }
 :root[data-theme='dark'] .file.ok {
-	border-color: rgba(63, 182, 127, 0.5);
+	border-color: rgba(43, 132, 96, 0.55);
 }
 :root[data-theme='dark'] .card.click:hover,
 :root[data-theme='dark'] .qcard:hover {
@@ -1468,4 +1468,13 @@ th {
 }
 :root[data-theme='dark'] .screen {
 	background: #05080e;
+}
+:root[data-theme='dark'] .log .l-pass {
+	color: #4fa57f;
+}
+:root[data-theme='dark'] .log .l-fail {
+	color: #c77272;
+}
+:root[data-theme='dark'] .log .l-review {
+	color: #bf9a45;
 }
