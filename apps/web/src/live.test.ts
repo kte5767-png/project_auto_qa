@@ -3,6 +3,7 @@ import type { LiveState, Run, Step } from './api';
 import {
 	INITIAL_STREAM,
 	LOG_MAX,
+	focusedStep,
 	isActive,
 	logTone,
 	reduceStream,
@@ -193,5 +194,39 @@ describe('sheetNames', () => {
 		expect(sheetNames(['Search!9', 'Search!10'])).toBe('Search 시트');
 		expect(sheetNames(['Home!3', 'Search!9'])).toBe('Home, Search 시트');
 		expect(sheetNames([])).toBe('');
+	});
+});
+
+describe('focusedStep', () => {
+	const plan = [
+		{ key: 'Search!9', screen: '4.1', callout: '1', label: '검색창' },
+		{ key: 'Search!10', screen: '4.1', callout: '2', label: '키보드' },
+		{ key: 'Search!11', screen: '4.2', callout: '1', label: '결과' }
+	];
+	const keyTrail = [{ key: 'RIGHT', focus: '키보드', stable: true }];
+
+	it('고른 단계가 없으면 지금 진행 중인 단계를 따라가고 그 단계의 실시간 입력을 쓴다', () => {
+		const r = run({ current: 'Search!10', steps: [step('Search!9')], currentTrail: keyTrail });
+		const f = focusedStep(r, plan, null);
+		expect(f).toMatchObject({ key: 'Search!10', running: true, pinned: false, step: null, trail: keyTrail });
+		expect(f?.plan?.label).toBe('키보드');
+	});
+
+	it('단계 사이에는 직전에 끝난 단계를 보인다', () => {
+		const r = run({ current: null, steps: [step('Search!9', { trail: keyTrail })] });
+		expect(focusedStep(r, plan, null)).toMatchObject({ key: 'Search!9', running: false, trail: keyTrail });
+	});
+
+	it('단계 목록에서 고른 단계로 바뀐다 (끝난 단계·대기 단계 모두)', () => {
+		const r = run({ current: 'Search!10', steps: [step('Search!9', { status: 'fail' })] });
+		expect(focusedStep(r, plan, 'Search!9')).toMatchObject({ key: 'Search!9', pinned: true, running: false });
+		expect(focusedStep(r, plan, 'Search!9')?.step?.status).toBe('fail');
+		expect(focusedStep(r, plan, 'Search!11')).toMatchObject({ key: 'Search!11', step: null, running: false });
+	});
+
+	it('고른 단계가 계획에 없으면 진행을 따라가고, 아무것도 없으면 null', () => {
+		const r = run({ current: 'Search!10' });
+		expect(focusedStep(r, plan, 'Home!1')).toMatchObject({ key: 'Search!10', pinned: false });
+		expect(focusedStep(run(), [], null)).toBeNull();
 	});
 });

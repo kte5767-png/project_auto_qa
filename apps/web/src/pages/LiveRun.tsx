@@ -3,8 +3,8 @@ import { api, counts, duration, labelOf, stepName } from '../api';
 import type { Planned, Run, Step } from '../api';
 import { go } from '../App';
 import { resultPath } from '../route';
-import { VIEW_STAGE_LABEL, isActive, logTone, sheetNames, shownTrail, trailChips, viewStage } from '../live';
-import type { StreamState, ViewStage } from '../live';
+import { VIEW_STAGE_LABEL, focusedStep, isActive, logTone, sheetNames, trailChips, viewStage } from '../live';
+import type { FocusedStep, StreamState, ViewStage } from '../live';
 import { Chip } from '../ui';
 import { useNow } from '../useLiveStream';
 
@@ -56,7 +56,7 @@ function StepList({
 	byKey,
 	phase,
 	stepElapsed,
-	open,
+	picked,
 	onPick
 }: {
 	run: Run;
@@ -64,8 +64,8 @@ function StepList({
 	byKey: Map<string, Step>;
 	phase: string | null;
 	stepElapsed: number | null;
-	/** 펼친 단계 */
-	open: string | null;
+	/** 미리보기 아래 카드에 보이는 단계 */
+	picked: string | null;
 	onPick: (key: string) => void;
 }) {
 	const box = useRef<HTMLDivElement>(null);
@@ -88,8 +88,8 @@ function StepList({
 				return (
 					<div
 						key={p.key}
-						className={`item ${isCur ? 'current' : ''} ${s === undefined && !isCur ? 'waiting' : ''}`}
-						onClick={() => s !== undefined && onPick(p.key)}
+						className={`item ${isCur ? 'current' : ''} ${s === undefined && !isCur ? 'waiting' : ''} ${picked === p.key ? 'picked' : ''}`}
+						onClick={() => onPick(p.key)}
 					>
 						<span className="k">{p.key}</span>
 						<span className="t">
@@ -102,10 +102,119 @@ function StepList({
 							)}
 						</span>
 						{s !== undefined ? <Chip status={s.status} /> : <Chip status={isCur ? 'running' : 'waiting'} />}
-						{s !== undefined && open === p.key && <StepDetail run={run} step={s} />}
 					</div>
 				);
 			})}
+		</div>
+	);
+}
+
+const VERDICT_TEXT: Record<string, string> = {
+	pass: '✓ 일치',
+	fail: '✕ 다름',
+	'needs-review': '확인 필요',
+	none: '확인 안 함'
+};
+
+/** 미리보기 아래 카드: 지금 진행 중인 단계 (단계 목록에서 누르면 그 단계) */
+function FocusCard({
+	run,
+	focus,
+	phase,
+	stepElapsed,
+	ended,
+	onFollow
+}: {
+	run: Run;
+	focus: FocusedStep;
+	phase: string | null;
+	stepElapsed: number | null;
+	/** 실행이 끝났는가 (끝났으면 결과 페이지로 가는 길을 보인다) */
+	ended: boolean;
+	onFollow: () => void;
+}) {
+	const { step } = focus;
+	const name = step !== null ? labelOf(run, step) : stepName(focus.plan ?? { screen: '', callout: null, label: '' });
+	const chips = trailChips(focus.trail, TRAIL_SHOWN);
+	const lastDetail = focus.trail.at(-1)?.focus ?? null;
+	return (
+		<div className={`card focus-card ${focus.running ? 'is-running' : ''}`}>
+			<div className="row between focus-head">
+				<div className="row" style={{ minWidth: 0, flexWrap: 'wrap' }}>
+					<span className="tag strong">{focus.key}</span>
+					<b className="focus-title">{name}</b>
+					<Chip status={step?.status ?? (focus.running ? 'running' : 'waiting')} />
+				</div>
+				{focus.pinned ? (
+					<button className="btn small" onClick={onFollow} title="진행 중인 단계를 따라갑니다">
+						진행 중 단계로
+					</button>
+				) : (
+					<span className="small muted nowrap">{focus.running ? '지금 진행 중' : '직전 단계'}</span>
+				)}
+			</div>
+			{focus.running && (
+				<div className="phase" style={{ marginTop: 10 }}>
+					<i />
+					{phase ?? '시작'}
+					{stepElapsed !== null && <span className="muted"> · 이 단계 {duration(stepElapsed)}</span>}
+				</div>
+			)}
+			{step === null && !focus.running && (
+				<div className="small muted" style={{ marginTop: 10 }}>
+					아직 실행 전인 단계입니다.
+				</div>
+			)}
+			{step !== null &&
+				(step.results.length > 0 ? (
+					<table className="clauses">
+						<tbody>
+							{step.results.map((r, i) => (
+								<tr key={i}>
+									<td>{r.clause}</td>
+									<td className={`verdict-${r.verdict ?? 'none'}`}>
+										{VERDICT_TEXT[r.verdict ?? 'none']}
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				) : (
+					<div className="small muted" style={{ marginTop: 10 }}>
+						{step.explanation.split('\n')[0]}
+					</div>
+				))}
+			{(focus.running || chips.length > 0) && (
+				<>
+					<div className="small muted" style={{ margin: '14px 0 6px' }}>
+						리모컨 입력
+					</div>
+					<div className="keys">
+						{chips.length === 0 && <span className="small muted">-</span>}
+						{chips.map((t, i) => (
+							<span
+								key={focus.trail.length - chips.length + i}
+								className={`key ${t.kind === 'action' ? 'act' : ''} ${i === chips.length - 1 ? 'last' : 'dim'}`}
+								title={t.detail}
+							>
+								{t.label}
+							</span>
+						))}
+					</div>
+					{lastDetail !== null && (
+						<div className="small muted focusline" title={lastDetail}>
+							→ {lastDetail}
+						</div>
+					)}
+				</>
+			)}
+			{ended && step !== null && (
+				<div style={{ marginTop: 12, textAlign: 'right' }}>
+					<a className="small" href={`#${resultPath(run.id, step.key)}`}>
+						결과에서 자세히 →
+					</a>
+				</div>
+			)}
 		</div>
 	);
 }
@@ -152,6 +261,8 @@ export function LiveRun({ stream }: { stream: StreamState }) {
 	const active = isActive(stage);
 	const now = useNow(500, active);
 	const [open, setOpen] = useState<string | null>(null);
+	// 미리보기 아래 카드에 고정한 단계 (null이면 진행을 따라간다)
+	const [picked, setPicked] = useState<string | null>(null);
 
 	if (!connected && live === null) return <main className="page">불러오는 중…</main>;
 	if (run === null) {
@@ -185,10 +296,7 @@ export function LiveRun({ stream }: { stream: StreamState }) {
 	const total = planned.length;
 	const c = counts(run.steps);
 	const lastWithShot = [...run.steps].reverse().find((s) => s.screenshot !== null);
-	const last: Step | undefined = run.steps.at(-1);
-	const shown = shownTrail(run);
-	const chips = trailChips(shown.trail, TRAIL_SHOWN);
-	const lastDetail = shown.trail.at(-1)?.focus ?? null;
+	const focus = focusedStep(run, planned, picked);
 	const end = active ? now : new Date(run.updatedAt).getTime();
 	const elapsed = Math.max(0, end - new Date(run.startedAt).getTime());
 	const stepElapsed =
@@ -204,7 +312,6 @@ export function LiveRun({ stream }: { stream: StreamState }) {
 	const own = live?.runId === run.id;
 	const stopable = own && live.running;
 	const sinceUpdate = now - new Date(run.updatedAt).getTime();
-	const currentPlan = planned.find((p) => p.key === run.current);
 	const useFrame = frame !== null && (active || lastWithShot === undefined);
 	const preview = useFrame
 		? `${api.fileUrl(run.id, 'live.jpg')}?v=${encodeURIComponent(frame)}`
@@ -213,7 +320,7 @@ export function LiveRun({ stream }: { stream: StreamState }) {
 			: null;
 
 	return (
-		<main className="page">
+		<main className="page wide">
 			<div className="card" style={{ marginBottom: 20 }}>
 				<div className="row between">
 					<div>
@@ -305,8 +412,8 @@ export function LiveRun({ stream }: { stream: StreamState }) {
 					byKey={byKey}
 					phase={run.phase ?? null}
 					stepElapsed={stepElapsed}
-					open={open}
-					onPick={pick}
+					picked={focus?.pinned === true ? focus.key : null}
+					onPick={(key) => setPicked((k) => (k === key ? null : key))}
 				/>
 
 				<div>
@@ -333,77 +440,19 @@ export function LiveRun({ stream }: { stream: StreamState }) {
 								<span>{active ? '앱 화면을 기다리는 중' : '캡처 없음'}</span>
 							)}
 						</div>
-						<div style={{ marginTop: 14 }}>
-							<div className="small muted">지금 확인 중</div>
-							<div style={{ fontSize: 18, fontWeight: 800, color: 'var(--navy)', margin: '2px 0 4px' }}>
-								{run.current === null
-									? stage === null
-										? '-'
-										: stage === 'running'
-											? '다음 단계 준비 중'
-											: VIEW_STAGE_LABEL[stage]
-									: `${run.current} ${stepName(currentPlan ?? { screen: '', callout: null, label: '' })}`}
-							</div>
-							{active && (run.phase != null || stepElapsed !== null) && (
-								<div className="phase">
-									<i />
-									{run.phase ?? '시작'}
-									{stepElapsed !== null && (
-										<span className="muted"> · 이 단계 {duration(stepElapsed)}</span>
-									)}
-								</div>
-							)}
-							<div className="small muted" style={{ margin: '10px 0 6px' }}>
-								리모컨 입력{' '}
-								{shown.key === null ? '' : `(${shown.key}${shown.live ? ' · 실시간' : ' · 끝난 단계'})`}
-							</div>
-							<div className="keys">
-								{chips.length === 0 && <span className="small muted">-</span>}
-								{chips.map((t, i) => (
-									<span
-										key={shown.trail.length - chips.length + i}
-										className={`key ${t.kind === 'action' ? 'act' : ''} ${i === chips.length - 1 ? 'last' : 'dim'}`}
-										title={t.detail}
-									>
-										{t.label}
-									</span>
-								))}
-							</div>
-							{lastDetail !== null && (
-								<div className="small muted focusline" title={lastDetail}>
-									→ {lastDetail}
-								</div>
-							)}
-						</div>
 					</div>
-					{last !== undefined && (
-						<div className="card" style={{ marginTop: 16 }}>
-							<div className="row" style={{ marginBottom: 10 }}>
-								<span className="tag">{last.key}</span>
-								<b>{labelOf(run, last)}</b>
-								<Chip status={last.status} />
-							</div>
-							<table>
-								<tbody>
-									{last.results.slice(0, 6).map((r, i) => (
-										<tr key={i}>
-											<td className="small">{r.clause}</td>
-											<td
-												className={`small verdict-${r.verdict ?? 'none'}`}
-												style={{ whiteSpace: 'nowrap' }}
-											>
-												{r.verdict === 'pass'
-													? '✓ 일치'
-													: r.verdict === 'fail'
-														? '✕ 다름'
-														: r.verdict === 'needs-review'
-															? '확인 필요'
-															: '확인 안 함'}
-											</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
+					{focus !== null ? (
+						<FocusCard
+							run={run}
+							focus={focus}
+							phase={run.phase ?? null}
+							stepElapsed={stepElapsed}
+							ended={!active}
+							onFollow={() => setPicked(null)}
+						/>
+					) : (
+						<div className="card focus-card small muted">
+							{stage === null ? '-' : stage === 'running' ? '다음 단계 준비 중' : VIEW_STAGE_LABEL[stage]}
 						</div>
 					)}
 					<Log lines={own ? stream.log : []} own={own} />
