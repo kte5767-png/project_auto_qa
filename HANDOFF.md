@@ -234,6 +234,8 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 
 ## 7. 작업 기록 (최신이 위)
 
+- 2026-12-04 Claude: 시연 웹 UI는 고정 프로필(profile.local.json)로 돌아 측정(자동 프로필)과 결과가 달랐음(시연 Pass 14). 사용자 결정: 연결을 고친 뒤 시연도 자동 프로필로. 자동 프로필은 TC의 "추천 검색어"를 영문 콜아웃 "Recommended Keywords"에 잇지 못해 Search!24 ▲ 등 key 조건 8개가 판정 없음(→ 단계 Pass로 셈, 측정 19/23이 부풀려짐). 고침: `learnAliases`(planner) — 화면설계서 키 동작 문장이 이름으로 못 찾은 대상을 키 방향 콜아웃으로 붙여 둔 것(estimate)을 모아, 같은 이름이 2문장 이상 같은 콜아웃을 가리키면(다른 쪽보다 많으면) 그 콜아웃의 다른 이름으로 배워 자동 프로필 aliases에 넣음. Search!24 ▲는 앱 소스상 맨 아래 섹션으로 보냄 → Fail이 맞음(11/27 사용자 판단과 같음). Marquee는 사용자 결정으로 확인 필요 유지(앱이 Enact 기본 marqueeDelay 1초).
+
 - 2026-12-03 Claude: c943f5c 측정 — Search 19/23(Search!24 Back to Top Pass), 틀린 Pass·Fail 0, 틀린 TC 16/16. Search!10·31 Marquee 시작 1.0·0.8초(TC 2초, 허용 오차 0.5초 밖 → 확인 필요, 허용 오차는 사용자 결정). Settings!30·31 틀린 Fail은 자동 프로필이 7.3.3·7.3.4를 글자 입력+확인 직후, 결과·"결과 없음" 안내가 뜨기 전에 찍은 것(바탕 7.3.1과 입력란 값만 다름) → 7.3.x 화면 표시가 backBtn으로 정해짐. 고침: 글자 입력으로 끝나는 진입은 바탕 화면과 값만 다르면 바뀔 때까지 기다리고(readyTimeoutMs) 안 되면 다시 들어감(reachRetries). 화면을 움직여 다시 찾은 콜아웃은 연결 채점도 그 화면으로(연결 표의 Back to Top '못 고름' 해소).
 
 - 2026-12-04 Claude: 2차 측정(1dc1555) Search 18/23·Settings 7/16, 틀린 Pass/Fail 모두 0, 틀린 TC 16/16. Search!10 Marquee가 흔들림(앱은 약 1초에 시작, TC 2초 — 한 시점만 재서 실행마다 달라짐) → 시작 시각을 계속 재어 찾고 허용 오차(`timing.motionStartToleranceMs`, 기본 0.5초)로 비교(`marquee.ts`). Search!24(4.2 ⑥ Back to Top): 사용자 지적 — 버튼은 페이지 아래 화면 밖(y 1146 > 1080)에 처음부터 DOM에 있어 "새로 나타남"(DOM에 없던 것)에서 빠졌다. "새로 나타남"을 "처음 화면에 보이지 않던 것"으로 바꿈(`@auto-qa/planner` reveal.ts). 11-27 "24는 Fail"은 이 버그 때문에 잘못 내린 결론일 수 있음.
