@@ -1,6 +1,6 @@
 import { messagesFor } from '@auto-qa/llm';
 import { describe, expect, it } from 'vitest';
-import { judgeCase, pickItems, renderReview, summarize } from './ai-review';
+import { judgeCase, pickItems, renderReview, summarize, unaskedReviews } from './ai-review';
 import type { ReviewResult, RunStepLite } from './ai-review';
 
 /** 합성 실행 결과 (회사 자료 아님) */
@@ -68,5 +68,49 @@ describe('summarize', () => {
 		expect(sum.shadow).toMatchObject({ total: 1, agree: 0, falsePass: 1 });
 		expect(sum.mutated).toEqual({ total: 1, caught: 0, missed: 1, uncertain: 0 });
 		expect(renderReview('fake', [r(0, 'pass'), failed])).toContain('코드 Fail인데 AI Pass 1');
+	});
+});
+
+describe('unaskedReviews', () => {
+	const base = { title: null, screen: '9.4', status: 'needs-review', shots: {} };
+	it('확인 필요인데 묻지 않는 조건과 이유: 움직임 · 목표 못 찾음 · 캡처 없음 · 묻는 조건과 미실행은 빼고', () => {
+		const steps: RunStepLite[] = [
+			{
+				...base,
+				key: 'S!1',
+				screenshot: 'a.png',
+				results: [
+					{ clause: '2초 후 흐름', kind: 'motion', verdict: 'needs-review', explanation: '약 1초' },
+					{
+						clause: 'CP 아이콘',
+						kind: 'presence',
+						verdict: 'needs-review',
+						explanation: '요소가 보이지 않음'
+					},
+					{ clause: '팝업', kind: 'behavior', verdict: 'needs-review', explanation: '아직 없음' },
+					{ clause: '제목', kind: 'presence', verdict: 'pass', explanation: '' }
+				]
+			},
+			{
+				...base,
+				key: 'S!2',
+				screenshot: null,
+				results: [{ clause: '목록', kind: 'count', verdict: 'needs-review', explanation: '' }]
+			},
+			{
+				...base,
+				key: 'S!3',
+				status: 'not-run',
+				screenshot: null,
+				results: [{ clause: 'x', kind: 'motion', verdict: 'needs-review', explanation: '' }]
+			}
+		];
+		expect(unaskedReviews(steps).map((u) => [u.key, u.clause, u.reason])).toEqual([
+			['S!1', '2초 후 흐름', '움직임·시간 조건이라 정지 화면 캡처로는 판단할 수 없음'],
+			['S!1', 'CP 아이콘', '목표 요소를 화면에서 찾지 못해 캡처가 그 상태라고 볼 수 없음'],
+			['S!2', '목록', '이 단계 화면 캡처가 없음']
+		]);
+		// 묻는 조건(behavior)은 pickItems에 있고 여기엔 없다
+		expect(pickItems(steps, false).map((i) => i.clause)).toEqual(['팝업']);
 	});
 });

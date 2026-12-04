@@ -10,8 +10,8 @@
 import { aiOpinionLines, applyCross, DEFAULT_CROSS_OPTIONS, stripCrossLines } from '@auto-qa/judge';
 import type { CrossItem, CrossOptions, StepCross, Verdict } from '@auto-qa/judge';
 import type { LlmClient } from '@auto-qa/llm';
-import { DEFAULT_REVIEW_OPTIONS, pickItems, review } from './ai-review';
-import type { ReviewItem, RunStepLite } from './ai-review';
+import { DEFAULT_REVIEW_OPTIONS, pickItems, review, unaskedReviews } from './ai-review';
+import type { ReviewItem, RunStepLite, UnaskedReview } from './ai-review';
 
 export interface CrossRunOptions extends CrossOptions {
 	model: string;
@@ -46,6 +46,8 @@ export interface CrossRunSummary {
 	uncertain: number;
 	/** 판정이 바뀐 단계 (onDisagree 'review') */
 	changed: string[];
+	/** 확인 필요 조건인데 AI에 묻지 않은 것과 이유 (움직임 조건, 목표를 못 찾음 등) */
+	notAsked: UnaskedReview[];
 	ms: number;
 }
 
@@ -101,6 +103,7 @@ export async function crossCheckSteps<T extends CrossStep>(
 		disagree: 0,
 		uncertain: 0,
 		changed: [],
+		notAsked: unaskedReviews(steps, DEFAULT_REVIEW_OPTIONS),
 		ms: 0
 	};
 	const asked = new Map<ReviewItem, CrossItem['ai']>();
@@ -162,6 +165,7 @@ export function crossRunText(s: CrossRunSummary): string {
 	return (
 		`코드·AI 교차 확인 (${s.model}, ${s.onDisagree === 'review' ? '일치 시에만 확정' : '표시만'}): 조건 ${s.asked}/${s.planned}개 물음 — 일치 ${s.agree} · 불일치 ${s.disagree} · 판단 불가 ${s.uncertain}` +
 		(s.changed.length > 0 ? ` · 확인 필요로 바뀐 단계 ${s.changed.join(', ')}` : '') +
+		((s.notAsked ?? []).length > 0 ? ` · 묻지 않은 확인 필요 조건 ${(s.notAsked ?? []).length}` : '') +
 		` (${Math.round(s.ms / 1000)}초)`
 	);
 }
@@ -172,8 +176,16 @@ export function crossRunText(s: CrossRunSummary): string {
  */
 export function crossReportText(summary: CrossRunSummary, steps: readonly CrossStep[]): string {
 	const lines = ['', '## 로컬 AI 교차 확인', '', `- ${crossRunText(summary)}`];
+	const notAsked = (summary.notAsked ?? []).map((n) => `- ${n.key} "${n.clause}" — ${n.reason}`);
+	const notAskedPart = [
+		'',
+		`### 확인 필요지만 AI에 묻지 않은 조건 (${notAsked.length})`,
+		'',
+		...(notAsked.length > 0 ? notAsked : ['- 없음']),
+		''
+	];
 	if (!summary.connected) {
-		lines.push('- 로컬 AI에 묻지 못해 판정은 코드대로입니다', '');
+		lines.push('- 로컬 AI에 묻지 못해 판정은 코드대로입니다', ...notAskedPart);
 		return lines.join('\n');
 	}
 	const opinions: string[] = [];
@@ -201,7 +213,7 @@ export function crossReportText(summary: CrossRunSummary, steps: readonly CrossS
 		`### 코드와 AI가 다르게 본 조건 (${disagree.length})`,
 		'',
 		...(disagree.length > 0 ? disagree : ['- 없음']),
-		''
+		...notAskedPart
 	);
 	return lines.join('\n');
 }

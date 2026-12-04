@@ -108,6 +108,24 @@ describe('OllamaClient', () => {
 		expect(String(err)).toMatch(/Ollama에 연결하지 못함/);
 	});
 
+	it('응답이 늦으면 "연결 못 함"이 아니라 시간 초과로 알린다', async () => {
+		fake = await startFakeOllama([{ name: 'slow', reply: () => '{}', delayMs: 1500 }]);
+		const client = new OllamaClient({ host: fake.url, timeoutMs: 300 });
+		const err = await client
+			.chat({ model: 'slow', messages: [{ role: 'user', content: 'a' }] })
+			.catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(LlmError);
+		expect(String(err)).toMatch(/응답 시간 초과/);
+		expect(String(err)).not.toMatch(/연결하지 못함/);
+	});
+
+	it('응답이 늦어도 timeoutMs 안이면 기다려 받는다', async () => {
+		fake = await startFakeOllama([{ name: 'slow', reply: () => '{"ok":true}', delayMs: 300 }]);
+		const client = new OllamaClient({ host: fake.url, timeoutMs: 5000 });
+		const r = await client.chat({ model: 'slow', messages: [{ role: 'user', content: 'a' }] });
+		expect(r.content).toBe('{"ok":true}');
+	});
+
 	it('extractJson은 코드 울타리를 벗긴다', () => {
 		expect(extractJson('```json\n{"a":1}\n```')).toBe('{"a":1}');
 		expect(extractJson(' {"a":1} ')).toBe('{"a":1}');

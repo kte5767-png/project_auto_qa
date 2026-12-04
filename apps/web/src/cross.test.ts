@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CrossItem, RunCross, Step, StepCross } from './api';
-import { aiText, aiWork, crossFor, itemRelation, runCrossText, stepCrossChip } from './cross';
+import { aiText, aiWork, crossFor, isReviewOpinion, itemRelation, runCrossText, stepCrossChip } from './cross';
 
 const ai = (verdict: 'pass' | 'fail' | 'uncertain' | null, confidence: number | null = 0.9) => ({
 	verdict,
@@ -117,8 +117,24 @@ describe('로컬 AI가 한 일 요약', () => {
 			],
 			runCross
 		);
-		expect(w).toMatchObject({ enabled: true, connected: true, agree: 1, disagree: 1, uncertain: 1 });
+		expect(w).toMatchObject({ enabled: true, connected: true, agree: 1, disagree: 1, uncertain: 0 });
 		expect(w.changed).toEqual(['Search!3']);
-		expect(w.opinions).toEqual([{ key: 'Search!4', clause: '포커스 이동', text: '실패 0.70', reason: '근거' }]);
+		// 판단 불가도 확인 필요 조건의 AI 의견으로 보인다
+		expect(w.opinions).toEqual([
+			{ key: 'Search!4', clause: '포커스 이동', text: '실패 0.70', reason: '근거' },
+			{ key: 'Search!5', clause: '포커스 이동', text: '판단 불가 0.90', reason: '근거' }
+		]);
+	});
+
+	it('묻지 않은 확인 필요 조건과 이유를 넘긴다, 오류 답은 의견이 아님', () => {
+		const w = aiWork([], {
+			...runCross,
+			notAsked: [{ key: 'Search!10', clause: '2초 후 흐름', kind: 'motion', reason: '움직임' }]
+		});
+		expect(w.notAsked).toEqual([{ key: 'Search!10', clause: '2초 후 흐름', reason: '움직임' }]);
+		expect(isReviewOpinion(item('review', 'needs-review', ai(null)))).toBe(false);
+		expect(isReviewOpinion(item('review', 'needs-review', null))).toBe(false);
+		expect(isReviewOpinion(item('shadow', 'pass', ai('pass')))).toBe(false);
+		expect(isReviewOpinion(item('review', 'needs-review', ai('uncertain')))).toBe(true);
 	});
 });

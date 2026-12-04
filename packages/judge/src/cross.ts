@@ -117,14 +117,16 @@ const OPINION_LABEL: Record<AiVerdictValue, string> = {
 /**
  * 코드가 정하지 못한 조건(review)에 로컬 AI가 낸 의견을 사람이 읽을 줄로 만든다 (순수 함수).
  * 판정은 바꾸지 않는다: "통과로 보임"이어도 단계는 확인 필요 그대로다 (AI 혼자 Pass 확정 금지, D-036).
- * 답이 없거나(오류) 판단 불가인 조건은 적지 않는다. 신뢰도 기준 미만이면 "(신뢰도 낮음)"을 붙인다.
+ * 판단 불가도 적는다 ("AI도 화면만으로는 못 가림"은 사람이 볼 때 쓸모 있음, 2026-12-04 PC 실측).
+ * 답이 없는(오류) 조건은 적지 않는다. 판단 불가가 아닌데 신뢰도 기준 미만이면 "(신뢰도 낮음)"을 붙인다.
  */
 export function aiOpinionLines(items: readonly CrossItem[], options: CrossOptions = DEFAULT_CROSS_OPTIONS): string[] {
 	const out: string[] = [];
 	for (const i of items) {
-		if (i.mode !== 'review' || i.ai === null || i.ai.verdict === null || i.ai.verdict === 'uncertain') continue;
+		if (i.mode !== 'review' || i.ai === null || i.ai.verdict === null) continue;
 		const conf = i.ai.confidence;
-		const low = conf !== null && conf < options.minConfidence ? ', 신뢰도 낮음' : '';
+		const low =
+			conf !== null && conf < options.minConfidence && i.ai.verdict !== 'uncertain' ? ', 신뢰도 낮음' : '';
 		const confText = conf === null ? '' : ` (신뢰도 ${conf.toFixed(2)}${low})`;
 		const reason = i.ai.reason.trim() === '' ? '' : ` — ${i.ai.reason.trim()}`;
 		out.push(`${AI_OPINION_PREFIX} "${i.clause}" ${OPINION_LABEL[i.ai.verdict]}${confText}${reason}`);

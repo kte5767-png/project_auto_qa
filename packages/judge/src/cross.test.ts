@@ -146,16 +146,19 @@ describe('applyCross', () => {
 });
 
 describe('aiOpinionLines', () => {
-	it('코드가 정하지 못한 조건의 AI 답만, 판단 불가·오류·못 물음은 빼고', () => {
+	it('코드가 정하지 못한 조건의 AI 답만 (판단 불가 포함), 오류·못 물음·코드가 판정한 조건은 빼고', () => {
 		expect(
 			aiOpinionLines([
 				item('review', 'needs-review', ai('pass', 0.9, ' 팝업 보임 ')),
-				item('review', 'needs-review', ai('uncertain')),
+				item('review', 'needs-review', ai('uncertain', 0.5, '아이콘 유무를 가릴 수 없음')),
 				item('review', 'needs-review', ai(null)),
 				item('review', 'needs-review', null),
 				item('shadow', 'pass', ai('fail'))
 			])
-		).toEqual(['[로컬 AI 의견] "포커스가 이동한다" 통과로 보임 (신뢰도 0.90) — 팝업 보임']);
+		).toEqual([
+			'[로컬 AI 의견] "포커스가 이동한다" 통과로 보임 (신뢰도 0.90) — 팝업 보임',
+			'[로컬 AI 의견] "포커스가 이동한다" 판단 불가 (신뢰도 0.50) — 아이콘 유무를 가릴 수 없음'
+		]);
 	});
 
 	it('신뢰도 기준 미만이면 낮음 표시, 신뢰도·근거가 없으면 생략', () => {

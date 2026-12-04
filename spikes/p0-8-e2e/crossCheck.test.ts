@@ -155,6 +155,33 @@ describe('crossCheckSteps (가짜 Ollama)', () => {
 		expect(text).toContain('확인 필요로 남깁니다');
 	});
 
+	it('확인 필요인데 묻지 않은 조건(움직임 등)은 이유와 함께 요약·리포트에 남는다', async () => {
+		const motion: CrossStep = {
+			key: 'Search!10',
+			title: '흐르는 글자',
+			screen: '9.4',
+			status: 'needs-review',
+			explanation: '글자 흐름 시작 약 1초 (TC 2초)',
+			screenshot: 'Search-4.png',
+			results: [{ clause: '2초 후 흐름', kind: 'motion', verdict: 'needs-review', explanation: '약 1초' }]
+		};
+		const client = new OllamaClient({ host: fake.url });
+		const { steps, summary } = await crossCheckSteps([...STEPS, motion], dir, client, DEFAULT_CROSS_RUN);
+		expect(summary.notAsked).toEqual([
+			{
+				key: 'Search!10',
+				clause: '2초 후 흐름',
+				kind: 'motion',
+				reason: '움직임·시간 조건이라 정지 화면 캡처로는 판단할 수 없음'
+			}
+		]);
+		expect(summary.planned).toBe(3);
+		expect(steps[4]?.status).toBe('needs-review');
+		const text = crossReportText(summary, steps);
+		expect(text).toContain('### 확인 필요지만 AI에 묻지 않은 조건 (1)');
+		expect(text).toContain('- Search!10 "2초 후 흐름" — 움직임·시간 조건이라 정지 화면 캡처로는 판단할 수 없음');
+	});
+
 	it('리포트 절: Ollama에 연결하지 못하면 건너뛰었다고만 적는다', async () => {
 		const off = new OllamaClient({ host: 'http://127.0.0.1:1', timeoutMs: 2000 });
 		const { steps, summary } = await crossCheckSteps(STEPS, dir, off);
