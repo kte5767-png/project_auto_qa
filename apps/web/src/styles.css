@@ -990,3 +990,31 @@ input[type='text'] {
 	margin: 6px 0 2px;
 	font-size: 16px;
 }
+
+/* 검수 중 화면에서 누른 끝난 단계 (그 자리에서 펼침) */
+.steplist .item {
+	flex-wrap: wrap;
+}
+.step-detail {
+	flex-basis: 100%;
+	margin-top: 8px;
+	padding: 10px 12px;
+	background: var(--light);
+	border-radius: 6px;
+	cursor: default;
+}
+.step-detail .reason {
+	line-height: 1.5;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+.step-detail img {
+	display: block;
+	width: 100%;
+	margin-top: 8px;
+	border-radius: 6px;
+	background: #0d1626;
+}
+.qcard.open {
+	background: var(--light);
+}
