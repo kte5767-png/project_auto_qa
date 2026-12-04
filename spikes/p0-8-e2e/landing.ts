@@ -1,5 +1,6 @@
 import type { AppScreenLink } from '@auto-qa/planner';
 import type { EntryStep } from './scenario';
+import { usesData } from './stateEntry';
 
 /**
  * 메뉴로 들어간 화면 알아보기 (씨앗 없는 자동 프로필, 결정 초안 D-056).
@@ -92,10 +93,6 @@ export function deadEndLanding(
 	if (second !== undefined && second.n === first.n && second.r === first.r) return null;
 	return first.id;
 }
-
-/** 진입이 사람이 준 시험 데이터(`@data:이름`)를 넣는가 */
-const usesData = (entry: readonly EntryStep[]): boolean =>
-	entry.some((st) => 'type' in st && st.type.startsWith('@data:'));
 
 /**
  * 같은 앞 화면에서 같은 화면으로 오는 진입이 여럿일 때: 지금 진입이 시험 데이터를 넣지 않고 다른 진입 중 넣는 것이 하나뿐이면 그것.

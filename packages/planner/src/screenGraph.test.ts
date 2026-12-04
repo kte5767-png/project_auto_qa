@@ -185,3 +185,64 @@ describe('buildScreenGraph', () => {
 		expect(from('8.1', '3')).toMatchObject([{ to: '8.2', how: 'name' }]);
 	});
 });
+
+describe('titleEdges (제목 = 누르는 콜아웃 이름)', () => {
+	const popup = (id: string, title: string): GraphScreen => ({
+		screenId: id,
+		title,
+		entryConditions: [],
+		callouts: [sel('1', '토글', ['켜고 끔'])]
+	});
+	const page = (id: string, callouts: GraphCallout[]): GraphScreen => ({
+		screenId: id,
+		title: '보관함',
+		entryConditions: [],
+		callouts
+	});
+
+	it('들어오는 이동이 없는 팝업 제목이 "… 메뉴" 콜아웃 이름이면 그 콜아웃 OK로 간다', () => {
+		const g = buildScreenGraph([
+			page('9.1', [sel('3', 'Sort Option 메뉴', ['정렬 메뉴 제공'])]),
+			popup('9.4', 'Sort Option')
+		]);
+		const e = g.edges.filter((x) => x.how === 'title');
+		expect(e).toEqual([
+			expect.objectContaining({
+				from: '9.1',
+				callout: '3',
+				to: '9.4',
+				action: 'select',
+				condition: null,
+				how: 'title'
+			})
+		]);
+	});
+
+	it('같은 이름 콜아웃이 둘이면(어느 것인지 모름) 만들지 않는다', () => {
+		const g = buildScreenGraph([
+			page('9.1', [sel('3', 'Sort Option 메뉴', ['정렬 메뉴 제공'])]),
+			page('9.2', [sel('2', 'Sort Option 버튼', ['정렬 메뉴 제공'])]),
+			popup('9.4', 'Sort Option')
+		]);
+		expect(g.edges.filter((x) => x.how === 'title')).toEqual([]);
+	});
+
+	it('종류 낱말 없는 같은 이름(영역 설명)·선택 시 설명 없는 콜아웃·이미 들어오는 이동이 있는 화면은 아니다', () => {
+		const noSelect: GraphCallout = {
+			no: '4',
+			names: ['Sort Option 메뉴'],
+			sections: [{ title: '표시 내용', items: ['아이콘'] }]
+		};
+		expect(
+			buildScreenGraph([
+				page('9.1', [sel('3', 'Sort Option', ['정렬 메뉴 제공']), noSelect]),
+				popup('9.4', 'Sort Option')
+			]).edges
+		).toEqual([]);
+		const g = buildScreenGraph([
+			page('9.1', [sel('3', 'Sort Option 메뉴', ['정렬 메뉴 제공']), sel('5', '정렬', ['(#9.4 페이지로 이동)'])]),
+			popup('9.4', 'Sort Option')
+		]);
+		expect(g.edges.map((x) => `${x.from}#${x.callout}→${x.to} ${x.how}`)).toEqual(['9.1#5→9.4 number']);
+	});
+});

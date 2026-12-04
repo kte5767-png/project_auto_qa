@@ -19,6 +19,8 @@ import type { KeyMapOptions } from './keymap';
  * - 이동 문장인데 번호·이름으로 대상을 못 찾았고("나라 목록이 있는 페이지로 이동 (#8.1 나라 고르기 페이지 참고)"),
  *   그 문장의 참고 괄호가 다른 화면 하나만 가리키면 그 화면이 대상이다 (how='reference'). 문장은 이동을 말하고
  *   설명은 참고 화면에 있다는 뜻이다. 이름으로 찾았거나 이동 문장이 아니면 참고는 여전히 이동이 아니다 (같은 자리의 다른 상태 등).
+ * - 어느 이동 문장도 가리키지 않는 화면(팝업·메뉴 등)은 제목이 콜아웃 이름과 같으면("Option 메뉴" 콜아웃 ↔ 제목 "Option")
+ *   그 콜아웃을 고르면 열리는 화면으로 본다 (how='title'). 그런 콜아웃이 전체에서 하나뿐이고 "선택 시" 설명이 있을 때만.
  */
 
 export interface GraphCallout {
@@ -52,7 +54,7 @@ export interface ScreenEdge {
 	 * 대상 화면을 정한 방법: 번호, 제목 이름, 바탕 낱말이 겹치는 가족, 부른 요소 이름이 든 제목,
 	 * 이름으로 못 찾은 이동 문장의 참고 괄호가 가리킨 번호 ("… 페이지로 이동 (#8.1 … 참고)")
 	 */
-	how: 'number' | 'name' | 'family' | 'element' | 'reference';
+	how: 'number' | 'name' | 'family' | 'element' | 'reference' | 'title';
 	/** 문장이 글자 입력을 말함 ("검색어 입력된 결과 페이지") — 입력란에 글자를 넣고 확인해서 가도 된다 */
 	typed: boolean;
 	/** 같은 콜아웃의 다른 이동에서 가족 조건으로 끌어낸 이동 */
@@ -118,6 +120,8 @@ export interface ScreenGraphOptions {
 	typedWords: string;
 	/** 화면설계서에 흔한 줄임말 ↔ 제목 낱말 (TV UI 일반 용어. 앱마다 다른 이름은 바꿔 넣는다) */
 	aliases: Record<string, string[]>;
+	/** 누르는 요소 콜아웃 이름 끝의 종류 낱말 ("Option 메뉴" → "Option"). 제목 이름 이동에서 떼고 비교한다 (정규식 원문, 이름 끝) */
+	pressableSuffix: string;
 }
 
 export const DEFAULT_SCREEN_GRAPH_OPTIONS: ScreenGraphOptions = {
@@ -136,7 +140,8 @@ export const DEFAULT_SCREEN_GRAPH_OPTIONS: ScreenGraphOptions = {
 	noResultWords: '없음|없을|없는',
 	closedWords: '닫힘|닫기|숨김|비활성',
 	typedWords: '입력',
-	aliases: { VKB: ['키보드', '가상 키보드', 'keyboard'] }
+	aliases: { VKB: ['키보드', '가상 키보드', 'keyboard'] },
+	pressableSuffix: '\\s*(?:메뉴|버튼|아이콘|탭|menu|button|icon|tab)$'
 };
 
 /** 합친 화면설계서 화면 → 이동 지도 입력 */
@@ -554,7 +559,55 @@ export function buildScreenGraph(
 			}
 		}
 	}
+	edges.push(...titleEdges(screens, edges, options));
 	return { screens: screens.map((s) => ({ id: s.screenId, title: s.title })), edges, unresolved, references };
+}
+
+/**
+ * 들어오는 이동이 없는 화면 중 제목이 어느 콜아웃 이름(끝의 메뉴·버튼 같은 종류 낱말을 뗀 것)과 같은 화면:
+ * 그 콜아웃을 고르면 열리는 화면으로 본다. 같은 이름 콜아웃이 둘 이상이면(어느 것인지 모름) 만들지 않는다
+ */
+export function titleEdges(
+	screens: readonly GraphScreen[],
+	edges: readonly ScreenEdge[],
+	options: ScreenGraphOptions = DEFAULT_SCREEN_GRAPH_OPTIONS
+): ScreenEdge[] {
+	const selectRe = new RegExp(options.selectSection);
+	const suffix = new RegExp(options.pressableSuffix, 'i');
+	const out: ScreenEdge[] = [];
+	for (const t of screens) {
+		if (t.title === null || edges.some((e) => e.to === t.screenId)) continue;
+		const want = squash(t.title);
+		if (want === '') continue;
+		const hits: { s: GraphScreen; c: GraphCallout; name: string; text: string }[] = [];
+		for (const s of screens) {
+			if (s.screenId === t.screenId) continue;
+			for (const c of s.callouts) {
+				const name = c.names.find(
+					(n) => suffix.test(n.trim()) && squash(n.trim().replace(suffix, '')) === want
+				);
+				const select = c.sections.find((sec) => selectRe.test(sec.title) && sec.items.length > 0);
+				if (name === undefined || select === undefined) continue;
+				if (!hits.some((h) => h.s === s && h.c === c))
+					hits.push({ s, c, name, text: select.items[0]?.trim() ?? '' });
+			}
+		}
+		const [only] = hits;
+		if (hits.length !== 1 || only === undefined) continue;
+		out.push({
+			from: only.s.screenId,
+			callout: only.c.no,
+			action: 'select',
+			to: t.screenId,
+			condition: null,
+			how: 'title',
+			typed: false,
+			derived: false,
+			name: only.name,
+			text: only.text
+		});
+	}
+	return out;
 }
 
 const round2 = (x: number): number => Math.round(x * 100) / 100;
