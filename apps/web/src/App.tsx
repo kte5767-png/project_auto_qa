@@ -40,8 +40,7 @@ export function App() {
 		<>
 			<header className="top">
 				<a className="brand" href="#/">
-					<span className="brand-mark" />
-					TVLens QA
+					FocusProof
 				</a>
 				<nav className="nav">
 					{tab('home', '#/', '홈')}
@@ -50,7 +49,6 @@ export function App() {
 					{tab('result', '#/result', '결과')}
 					{tab('history', '#/history', '이력')}
 				</nav>
-				<span className="who">로컬 PC · 로컬 LLM만 사용</span>
 			</header>
 			{route.page === 'home' && <Dashboard live={live} />}
 			{route.page === 'new' && <NewRun running={running} stream={stream} />}
@@ -59,9 +57,8 @@ export function App() {
 			{route.page === 'history' && <History />}
 			<footer className="foot">
 				<span>
-					<b>TVLens QA</b>AI 기반 TV 앱 UX 시나리오·TC 자동 검수
+					<b>FocusProof</b>AI 기반 TV 앱 UX 시나리오·TC 자동 검수
 				</span>
-				<span>규칙 기반 판정 + 로컬 AI 보조 · 회사 자료는 이 PC 밖으로 나가지 않음</span>
 			</footer>
 		</>
 	);
