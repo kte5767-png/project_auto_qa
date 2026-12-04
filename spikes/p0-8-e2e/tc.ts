@@ -214,6 +214,7 @@ import { menuEntry, menuItemById, seedMenu, sheetMenuTargets, tabTarget, tcMenuT
 import { discoverMenu, discoveredEntry } from './menuDiscover';
 import { entryReportText, gradeEntry, truthDetectProbe } from './entryGrade';
 import { deadEndLanding, landingScreen, linkedRatio, preferDataEntry, ratioText, reachCount } from './landing';
+import { stateEntry, stateTargets } from './stateEntry';
 import type { EntryRow } from './entryGrade';
 import { DEFAULT_TIMING, parseCalloutRef } from './scenario';
 import type { ElementDef, EntryStep, Timing } from './scenario';
@@ -3437,6 +3438,14 @@ async function autoMain(
 		ctx.registry = buildRegistry(auto);
 		await runner.refreshReset();
 	}
+	// 참고로만 가리켜지는 "있을 경우" 상태 화면: 앞 화면에서 시험 데이터를 한 번 넣고 돌아와 만든다 (stateEntry.ts)
+	const conditionsOf = (id: string): string[] =>
+		graphScreens.filter((g) => g.screenId === id).flatMap((g) => g.entryConditions);
+	for (const t of stateTargets(graph, conditionsOf, (id) => inChapter(id, values.screen), planned)) {
+		plan.push(t);
+		planned.add(t.screen);
+	}
+	const deferred = new Set<string>();
 	const rows: LinkRow[] = [];
 	const links = new Map<string, AppScreenLink>();
 	const snaps = new Map<string, DomSnapshot>();
@@ -3475,6 +3484,27 @@ async function autoMain(
 					console.log(`  ${screen}: 앞 화면 ${item.from}에 못 들어가 ${alt.from ?? ''}에서 다시`);
 					continue;
 				}
+			}
+			if (item.source === 'state') {
+				const base = item.from;
+				const fromBase = done
+					.filter((d) => d.item.from === base && d.item.source !== 'state')
+					.map((d) => auto.screens[d.item.screen]?.entry ?? []);
+				const made = base !== null && links.has(base) ? stateEntry(fromBase) : null;
+				if (made === null) {
+					// 앞 화면·그 데이터 입력 화면이 계획 뒤쪽에 있을 수 있다: 한 번만 계획 끝으로 미룬다
+					if (!deferred.has(screen)) {
+						deferred.add(screen);
+						plan.push(item);
+						continue;
+					}
+					processed.add(screen);
+					errors.push(
+						`${screen}: 진입 경로를 만들지 못함 (앞 화면 ${base ?? ''}에서 시험 데이터를 넣는 진입이 없음)`
+					);
+					continue;
+				}
+				item.entry = made;
 			}
 			processed.add(screen);
 			const nav = specNavs.get(screen);
@@ -3639,6 +3669,13 @@ async function autoMain(
 			}
 			if (snap.errors.length > 0) console.log(`    [주의] ${snap.errors.join(' / ')}`);
 			const fromSnap = from === undefined ? undefined : snaps.get(from);
+			if (item.source === 'state' && fromSnap !== undefined && sameView(fromSnap, snap)) {
+				// 데이터를 넣고 돌아와도 앞 화면과 같으면 상태를 만들지 못한 것: 앞 화면을 이 화면으로 잘못 알지 않게 뺀다
+				errors.push(`${screen}: 시험 데이터를 넣고 돌아와도 앞 화면 ${from}과 같음 (이 상태를 만들지 못함)`);
+				auto.screens = Object.fromEntries(Object.entries(auto.screens).filter(([id]) => id !== screen));
+				ctx.registry = buildRegistry(auto);
+				continue;
+			}
 			if (fromSnap !== undefined && sameView(fromSnap, snap)) {
 				note += ` (주의: 앞 화면 ${from}과 보이는 요소가 같음 — 진입이 화면을 바꾸지 못했거나 이 실행 환경에서 같은 모습)`;
 				console.log(`    [주의] 앞 화면 ${from}과 보이는 요소가 같음`);

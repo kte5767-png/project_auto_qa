@@ -237,9 +237,10 @@ export interface AutoPlanItem {
 	/**
 	 * auto: 이동 지도로 만든 진입, seed: 사람이 준 진입 (첫 화면, 또는 이동 지도로 못 가는 화면),
 	 * menu: TC "메뉴 -> 항목 선택"과 씨앗 메뉴 경로로 만든 진입, tab: 메뉴 화면에서 자기 콜아웃 ①로 (menuEntry.ts),
-	 * section: 메뉴 화면에서 ▼로 내려가 목업 배치가 맞는 섹션까지 (matchSections)
+	 * section: 메뉴 화면에서 ▼로 내려가 목업 배치가 맞는 섹션까지 (matchSections),
+	 * state: 참고로만 가리켜지는 "있을 경우" 상태 화면, 앞 화면에서 시험 데이터를 한 번 넣고 돌아옴 (stateEntry.ts)
 	 */
-	source: 'auto' | 'seed' | 'menu' | 'tab' | 'section';
+	source: 'auto' | 'seed' | 'menu' | 'tab' | 'section' | 'state';
 	edge: ScreenEdge | null;
 	note: string;
 }

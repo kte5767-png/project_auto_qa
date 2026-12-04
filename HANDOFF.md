@@ -1,11 +1,34 @@
 # 인수인계 (다음 작업자용)
 
 이 저장소는 여러 AI가 번갈아 작업합니다. 작업을 시작하기 전에 이 파일을 읽고, 끝낼 때 맨 아래 "작업 기록"에 한 줄을 남기고 이 파일을 고쳐 주세요.
-기준 시각: 2026-12-04 KST · main 02e70ed (PR #53~#55 머지, 시연 8093 배포) + 브랜치 `feat/auto-profile-no-seed`(main 합침, 웹 자동 프로필 PR 머지) · 작성: Claude
+기준 시각: 2026-12-04 저녁 KST · main 02e70ed (PR #53~#55 머지, 시연 8093 배포) + 브랜치 `feat/auto-profile-no-seed`(main 합침, 웹 자동 프로필 PR 머지) · 작성: Claude
 
 ## 0. 먼저 읽을 것 — 지금 상태 한눈에 (다음 작업자용 요약)
 
-### ★ 2026-12-04 최신 상태 (오후) — 로컬 AI가 결과에 보이게 함 (PR #57·#58 `feat/auto-profile-no-seed`에 머지, PC 실모델 확인 끝)
+### ★ 2026-12-04 저녁 최신 상태 — 씨앗 없이 Search 판정 22/23 (브랜치 `feat/search-no-seed` → `feat/auto-profile-no-seed`)
+
+목표(사용자 확정 12-04): 씨앗 프로필 없이(앱 주소 + 테스트 데이터 `query=inche`만, 웹과 같은 `tc.ts --auto --url … --data …`) 만든 자동 프로필로 Search 검수 시 **판정까지 끝난 단계(Pass·Fail·확인 필요) ≥17/23, 미실행은 세지 않음, 틀린 Pass 0**. 이번 시연은 Search만 (Settings는 머지 조건 아님).
+
+- **결과 (씨앗 없이, 대상 앱 8091, 로컬 AI 끔)**: 판정 **22/23** (Pass 19 · Fail 1 · 확인 필요 2) · 미실행 1 · 원본 QA와 같은 판정 **19/23** (씨앗 있는 기준 18/23보다 1 많음) · 틀린 Pass 0. 장 화면 9개 중 7개 진입, 씨앗 사용 0.
+  - Fail: Search!24 (▲ → 주간 인기 도시[0], TC는 추천 검색어 — 사용자가 Fail로 정한 것, 이번엔 4.3에 들어가 조건을 실제로 확인한 Fail)
+  - 확인 필요: Search!10 (Marquee 앱 약 1초 vs TC 2초), Search!34 (저장 Off→On 뒤 기록이 안 보임 — 지워진 것인지 숨긴 것인지 화면으로 가릴 수 없음, TV 확인 대기)
+  - 미실행: Search!7 (4.1.1 가상 키보드, TV)
+  - 고치기 전(1차) 측정: 판정 20/23·같은 판정 18/23. 그때 Search!24 Pass는 4.3에 못 들어가 "[▲] 최근 검색어" 조건을 확인 못 한 채 나온 Pass라 믿을 수 없었음 (아래 알려진 문제 "판정 못 한 조건이 있는 Pass")
+- **고친 것 (Search 전용 규칙 없음, 수치는 설정)**:
+  1. `packages/planner/src/screenGraph.ts` `titleEdges`: 들어오는 이동이 없는 화면의 제목이 "… 메뉴/버튼/아이콘/탭" 콜아웃 이름(종류 낱말을 뗀 것)과 같으면 그 콜아웃 OK로 가는 이동(how `title`). 전체에서 그런 콜아웃이 하나뿐이고 "선택 시" 설명이 있을 때만. 종류 낱말은 `pressableSuffix` 설정. 전체 화면설계서에서 새 이동 2개(4.2#5→4.4, 5.3.6#4→3.23), Settings 영향 없음.
+  2. `spikes/p0-8-e2e/stateEntry.ts`: 참고 괄호로만 가리켜지고 진입 조건 줄 중 하나가 "있을 경우"(`existWords`)인 화면은 앞 화면(참고한 화면)에서 시험 데이터를 넣는 진입을 한 번 하고 BACK으로 돌아와 만든다(source `state`). 돌아온 화면이 앞 화면과 같으면(`sameView`) 만들지 않음. 진입 조건 첫 줄이 고친 이력(`[v1.0.4]`)일 수 있어 줄마다 본다.
+- **회귀 (씨앗 있음, `generality.sh 4 7`)**: Search 18/23·틀린 Pass 0·틀린 Fail 1(24)·틀린 TC 16/16, Settings 7/16·틀린 Pass/Fail 0. 기준 실행 비교(diff)는 기준 폴더가 db 폴더 out/에도 없어 건너뜀.
+- **검사**: lint·typecheck 통과, 바뀐 파일 prettier(`--end-of-line auto`) 통과, 테스트 876/878 — 실패 2개는 이번 변경과 무관: `apps/web/src/history.test.ts`(`localeCompare` 로캘 의존, PC ko-KR에서 한글이 먼저 — CI는 통과), `apps/web/server/db.test.ts`(측정과 겹친 부하로 5초 타임아웃, 단독 재실행 통과).
+- 측정 명령 (spikes/p0-8-e2e): `npx tsx tc.ts <TC사본> --auto --screen 4 --spec ux --url http://localhost:8091/ --data query=inche` → `npx tsx tc.ts <새 TC사본> --screen 4 --profile out/auto-…/auto-profile.local.json --spec ux --truth <QA결과보고서>`
+
+**남은 할 일 (순서대로)**
+
+1. PC에서 웹 한 바퀴(자동으로 만들기 → 확인 표 → 검수)를 Search 시트로 돌려 위 점수가 웹에서도 나오는지 확인.
+2. 4.7(4.6과 진입이 같아 못 만듦 — 결과 없음 상태의 다른 조건), 4.1.1(가상 키보드, TV).
+3. 씨앗 없는 Settings(`QA_NO_SEED=1 bash tools/generality.sh 7`)는 이번에 안 잼 — 시연 뒤.
+4. 결정로그 반영 필요: 제목=콜아웃 이름 이동(`titleEdges`), "있을 경우" 상태 화면을 시험 데이터 입력+BACK으로 만들기(`stateEntry`).
+
+### 2026-12-04 오후 상태 — 로컬 AI가 결과에 보이게 함 (PR #57·#58 `feat/auto-profile-no-seed`에 머지, PC 실모델 확인 끝)
 
 사용자 지시(12-04): "AI를 좀 살려봐" — AI 기반 QA인데 AI를 거의 안 쓰는 것처럼 보인다. 확인 결과 교차 확인(PR #49)·해석 보조(PR #50)는 있었지만 **기본으로 꺼져 있고, 켜도 확인 필요 단계의 AI 의견이 엑셀·리포트에 안 남았음**. 이번에 한 일(판정 규칙은 그대로, AI 혼자 Pass 확정 없음):
 
@@ -298,6 +321,7 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 
 ## 7. 작업 기록 (최신이 위)
 
+- 2026-12-04 Claude: 씨앗 없이 Search 판정 22/23·같은 판정 19/23·틀린 Pass 0 (`feat/search-no-seed`). 제목=콜아웃 이름 이동(`titleEdges`), "있을 경우" 상태 화면(`stateEntry.ts`)으로 4.4·4.3 진입. 씨앗 있는 회귀 Search 18/23·틀린 TC 16/16·Settings 7/16 유지.
 - 2026-12-04 Claude: 로컬 AI 결과 노출 — 확인 필요 조건 AI 의견을 Issue Detail·report.md·웹 "로컬 AI가 한 일" 카드에, 확인 필요 조건 먼저 묻기, 웹 기본 교차 확인 켬(5분). 판정 규칙 변경 없음.
 - 2026-12-04 Claude: 할 일 ① 웹에서 자동 프로필 만들기 → 확인 → 검수. 프로필 없이 `--auto`(앱 주소·테스트 데이터만, 씨앗 없이), 웹 Step 4 "앱 프로필"(자동으로 만들기 기본, 확인 표, 확인해야 시작). `feat/web-auto-profile` → `feat/auto-profile-no-seed` 머지. PC 실제 한 바퀴는 아직.
 
