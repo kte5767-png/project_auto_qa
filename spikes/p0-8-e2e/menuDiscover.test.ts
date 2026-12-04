@@ -1,7 +1,7 @@
 import type { Rect } from '@auto-qa/core';
 import type { DomNode, DomSnapshot } from '@auto-qa/focus';
 import { describe, expect, it } from 'vitest';
-import { discoverMenu, discoveredEntry } from './menuDiscover';
+import { DEFAULT_MENU_DISCOVER_OPTIONS, discoverMenu, discoveredEntry, menuSpecName } from './menuDiscover';
 
 /** 합성 화면 (회사 자료 아님): 왼쪽 세로 메뉴 5칸 + 오른쪽 콘텐츠 카드 */
 function snap(defs: (Partial<DomNode> & { parent: number; rect: Rect })[]): DomSnapshot {
@@ -113,5 +113,37 @@ describe('discoveredEntry', () => {
 	it('메뉴에 없는 항목이면 null', () => {
 		if (m === null) throw new Error('menu');
 		expect(discoveredEntry(m, 'Settings')).toBeNull();
+	});
+});
+
+describe('menuSpecName — 찾은 메뉴가 화면설계서의 어느 장인가', () => {
+	// 합성 화면설계서 (회사 자료 아님)
+	const chapters = [
+		{
+			screen: '0.2',
+			title: 'Side Nav',
+			texts: ['펼침 상태', '[▲] Start 버튼 포커스', '[OK] Find 페이지로 전환', 'Library 탭']
+		},
+		{ screen: '3.1', title: 'Library 목록', texts: ['Library 카드', '[◀] Side Nav 확장'] },
+		{ screen: '5.1', title: 'Options', texts: ['Options 탭', 'Profile 사진'] }
+	];
+
+	it('메뉴 항목 글자를 가장 많이 언급하는 장의 제목을 다른 이름으로', () => {
+		const m = menuSpecName(MENU, chapters);
+		expect(m).toEqual({ name: 'Side Nav', screen: '0.2', items: ['start', 'find', 'library'] });
+	});
+
+	it('언급이 설정값보다 적으면 정하지 않음', () => {
+		expect(menuSpecName(MENU, chapters.slice(1))).toBeNull();
+	});
+
+	it('같은 수로 언급하는 장이 둘이면 정하지 않음', () => {
+		const tie = [...chapters, { screen: '9.9', title: 'Other', texts: ['Start Find Library'] }];
+		expect(menuSpecName(MENU, tie)).toBeNull();
+	});
+
+	it('낱말 경계로만 맞춘다 (Library가 Libraryman에, 한 글자 항목이 아무 글에 맞지 않음)', () => {
+		const loose = [{ screen: '1', title: 'X', texts: ['Starts Finder Libraryman K'] }];
+		expect(menuSpecName([...MENU, 'K'], loose, { ...DEFAULT_MENU_DISCOVER_OPTIONS, minSpecHits: 1 })).toBeNull();
 	});
 });
