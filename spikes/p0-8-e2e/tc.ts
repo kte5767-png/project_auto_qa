@@ -182,6 +182,9 @@ import {
 	DEFAULT_AUTO_OPTIONS,
 	PENDING_DETECT,
 	autoScreen,
+	blankProfile,
+	isAutoRunId,
+	parseTestData,
 	charLimitIn,
 	charLimitOf,
 	chooseDetects,
@@ -253,13 +256,18 @@ const { values, positionals } = parseArgs({
 		 * 앱 주소·수치 설정·테스트 데이터만 가져온다. 메뉴는 첫 화면에서 TC 시트 이름 글자로 찾는다 (menuDiscover.ts)
 		 */
 		'no-seed': { type: 'boolean', default: false },
+		/**
+		 * --auto: 테스트 데이터 (이름=값, 여러 번). 앱 데이터를 알아야 하는 시험 입력(예: 결과가 나오는 검색어 query=inche).
+		 * 주어진 프로필의 testData보다 이긴다. 웹 "자동으로 만들기"가 프로필 없이 넘긴다
+		 */
+		data: { type: 'string', multiple: true, default: [] },
 		/** 사람이 P/F 열에 결과를 적은 엑셀 (QA 결과 보고서 등, 실행할 TC 파일과 다른 파일) */
 		truth: { type: 'string' },
 		/** 일부러 틀린 TC의 바꾼 목록 (mutate.ts가 만든 <TC>.mutations.json) — 바꾼 조건을 Fail로 잡았는지 잰다 */
 		mutations: { type: 'string' },
 		/** TC 파일에 이미 값이 있는 P/F·이유 칸도 덮어쓴다 (다시 검수할 때) */
 		overwrite: { type: 'boolean', default: false },
-		/** 실행 폴더 이름 (사용자 UI가 정해 넘긴다, tc-로 시작). 없으면 시각으로 만든다 */
+		/** 실행 폴더 이름 (사용자 UI가 정해 넘긴다, tc-로 시작, --auto는 auto-로 시작). 없으면 시각으로 만든다 */
 		run: { type: 'string' },
 		/** 실시간 앱 화면(live.jpg)을 다시 쓰는 최소 간격 ms. 0이면 받지 않는다 (사용자 UI 미리보기용, 판정과 무관) */
 		'live-frame-ms': { type: 'string', default: String(DEFAULT_LIVE_OPTIONS.frameMs) },
@@ -3301,7 +3309,9 @@ async function autoMain(
 	const learned = learnAliases([...specNavs.values()], { ...given, aliases: {} });
 	const options: KeyMapOptions = { ...given, aliases: withLearnedAliases({}, learned) };
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-	const out = join(resolve(cwd, values.out), `auto-${stamp}`);
+	const outName = values.run ?? `auto-${stamp}`;
+	if (!isAutoRunId(outName)) throw new Error(`--auto의 --run은 auto-로 시작하는 폴더 이름이어야 합니다: ${outName}`);
+	const out = join(resolve(cwd, values.out), outName);
 	await mkdir(join(out, 'snapshots'), { recursive: true });
 	const url = values.url ?? profile.url;
 	const startedAt = new Date().toISOString();
@@ -3332,7 +3342,8 @@ async function autoMain(
 	if (sectionSigs.size > 0) console.log(`목업 그림으로 배치 서명을 만든 화면 ${sectionSigs.size}개`);
 	// TC가 보는 장(--screen)의 화면과 거기로 가는 앞 화면만 (전체 내보내기의 다른 장 화면은 들어가지 않음)
 	// 씨앗 없이(--no-seed): 주어진 프로필은 채점 정답으로만. 진입·선택자·되돌리기 규칙은 하나도 가져오지 않는다
-	const noSeed = values['no-seed'];
+	// 프로필 없이(웹 "자동으로 만들기")는 빈 프로필이라 언제나 씨앗 없이
+	const noSeed = values['no-seed'] || values.profile === undefined;
 	const auto = noSeed ? noSeedOf(profile) : seedOf(profile);
 	const seed = noSeed ? auto : profile;
 	const truthDetect = (screen: string): string | undefined => profile.screens[screen]?.detect;
@@ -4024,13 +4035,26 @@ async function main(): Promise<void> {
 	}
 
 	const tcFile = positionals[0];
-	if ((tcFile === undefined && !values.link && !values.graph && !values.auto) || values.profile === undefined) {
+	// --auto는 프로필 없이 앱 주소(--url)만으로도 만든다 (씨앗 없이, 웹 "자동으로 만들기")
+	const blank = values.auto && values.profile === undefined;
+	if (
+		(tcFile === undefined && !values.link && !values.graph && !values.auto) ||
+		(values.profile === undefined && !blank)
+	) {
 		throw new Error('사용법: pnpm spike:tc-run <TC.xlsx> --profile <앱 프로필.json> --spec <화면설계서 폴더>');
 	}
-	const raw = JSON.parse(await readFile(resolve(cwd, values.profile), 'utf8')) as unknown;
+	if (blank && values.url === undefined) throw new Error('프로필 없이 --auto를 쓰려면 --url(앱 주소)이 필요합니다');
+	const raw = blank
+		? blankProfile(values.url ?? '')
+		: (JSON.parse(await readFile(resolve(cwd, values.profile ?? ''), 'utf8')) as unknown);
 	const errors = validateProfile(raw);
 	if (errors.length > 0) throw new Error(`앱 프로필 형식 오류 (${PROFILE_FORMAT}):\n- ${errors.join('\n- ')}`);
 	const profile = raw as AppProfile;
+	const given = parseTestData(values.data);
+	if (Object.keys(given).length > 0) {
+		if (!values.auto) throw new Error('--data는 --auto(자동 프로필 만들기)에서만 씁니다');
+		profile.testData = { ...profile.testData, ...given };
+	}
 	let registry = buildRegistry(profile);
 	const options: KeyMapOptions = { ...DEFAULT_KEYMAP_OPTIONS, aliases: profile.aliases ?? {} };
 	const specFiles = await jsonFiles(values.spec, cwd);
