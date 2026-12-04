@@ -234,6 +234,14 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 
 ## 7. 작업 기록 (최신이 위)
 
+- 2026-12-03 Claude: c943f5c 측정 — Search 19/23(Search!24 Back to Top Pass), 틀린 Pass·Fail 0, 틀린 TC 16/16. Search!10·31 Marquee 시작 1.0·0.8초(TC 2초, 허용 오차 0.5초 밖 → 확인 필요, 허용 오차는 사용자 결정). Settings!30·31 틀린 Fail은 자동 프로필이 7.3.3·7.3.4를 글자 입력+확인 직후, 결과·"결과 없음" 안내가 뜨기 전에 찍은 것(바탕 7.3.1과 입력란 값만 다름) → 7.3.x 화면 표시가 backBtn으로 정해짐. 고침: 글자 입력으로 끝나는 진입은 바탕 화면과 값만 다르면 바뀔 때까지 기다리고(readyTimeoutMs) 안 되면 다시 들어감(reachRetries). 화면을 움직여 다시 찾은 콜아웃은 연결 채점도 그 화면으로(연결 표의 Back to Top '못 고름' 해소).
+
+- 2026-12-04 Claude: 2차 측정(1dc1555) Search 18/23·Settings 7/16, 틀린 Pass/Fail 모두 0, 틀린 TC 16/16. Search!10 Marquee가 흔들림(앱은 약 1초에 시작, TC 2초 — 한 시점만 재서 실행마다 달라짐) → 시작 시각을 계속 재어 찾고 허용 오차(`timing.motionStartToleranceMs`, 기본 0.5초)로 비교(`marquee.ts`). Search!24(4.2 ⑥ Back to Top): 사용자 지적 — 버튼은 페이지 아래 화면 밖(y 1146 > 1080)에 처음부터 DOM에 있어 "새로 나타남"(DOM에 없던 것)에서 빠졌다. "새로 나타남"을 "처음 화면에 보이지 않던 것"으로 바꿈(`@auto-qa/planner` reveal.ts). 11-27 "24는 Fail"은 이 버그 때문에 잘못 내린 결론일 수 있음.
+
+- 2026-12-03 Claude: VKB 판정 PC 측정(b4f25ba): Search 18/23 — Search!3 새로 Pass, Search!9 틀린 Fail(“포커스 시 호출되지 않고”: 메뉴 진입 직후 입력란이 이미 입력 상태라 키보드가 닫힌 4.2 상태가 아님). 고침: OK 전 상태가 조건과 다르면 만들지 못한 것으로 보고 확인 불가(null). 근본은 4.2(VKB 닫힘) 진입이 키보드를 닫지 않는 것 — 다음 과제. Settings 30·31 틀린 Fail은 씨앗 없는 3차와 같은 흔들림(7.3.x detect가 backBtn으로 잡힘, 늦게 오는 목록) — 이번 수정과 무관, 재현성 과제.
+
+- 2026-12-03 Claude: 사용자 지시(22:03 KST, 곧 시연) — Search 완성 먼저, 가상 키보드 단계는 모두 Pass가 나와야 함. VKB 호출 조건을 "TV에서만"으로 넘기지 않고 판정: webOS는 입력란이 DOM 포커스를 받아 글자 입력 상태가 되면 VKB를 띄우므로 그 상태(`textFieldScript('read').editable`)로 본다(`keyboard.ts`): 진입 시 호출 → 지금 상태, OK 누를 경우 호출 → OK 뒤 상태, "포커스 시 호출되지 않고 OK 눌러야" → 전·후 둘 다, 재생 후 Back으로 돌아온 경우 → 확인 불가. "VKB 정책을 따름"(참조) → 입력란이 플랫폼 VKB를 쓰는 입력 상태면 Pass(정책 문서 내용은 보지 않음). Search!7(4.1.1 VKB 자동 완성)은 플랫폼 키보드가 그리는 목록이라 브라우저에서 판정 불가(TV 필요).
+
 - 2026-12-03 Claude: 판넬 기능 실제 구현 3 — 로컬 AI 해석·연결 보조(`--ai-assist`, `@auto-qa/llm` `askPicks`, `spikes/p0-8-e2e/aiAssist.ts`). 코드가 정하지 못한 곳만 보기 중에서 고르게 하고, 키 동작은 코드 추정과 같을 때만 확정, 연결은 코드 근접 후보 안·진입 경로 콜아웃 제외. PR #49 머지(교차 판정은 Search 불일치 0이라 방식 선택 보류, 기본 표시만).
 - 2026-12-03 Claude: 판넬 기능 실제 구현 2 — 코드·AI 교차 판정을 실행 흐름·DB·웹에(`--ai-check`). 사용자가 교차 판정 방식을 "Search로 둘 다 재고 정하기"로 고름(그 전 기본 표시만). 씨앗 프로필이 12-03 00:28 휴지통으로 갔다가 사용자가 Downloads로 복원함.
 - 2026-12-03 Claude: 판넬 기능 실제 구현 1 — PostgreSQL 결과·이력 저장(`packages/db`, 웹 이력 화면, 결과 화면 DB 읽기). 판정 코드는 바꾸지 않음(`result.json`에 칸만 더함). 판넬 대비 남은 것: 코드·AI 교차 판정을 실행 흐름에, Ollama TC 해석·요소 연결, 실제 TV(맨 마지막). 브랜치 `claude/project-thread-z0yvfy`.
@@ -261,3 +269,5 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 - 2026-12-03 Claude: PR #50 머지. 엔진 버그 수정 — 처음 보이지 않는 목표에 못 가면 판정 전에 홈부터 다시 진입해 찾아간다(`timing.reachRetries`, 기본 1, `spikes/p0-8-e2e/reachRetry.ts`). 끝내 못 가면 그 이유로 키·선택 확인도 확인 필요(앞 '보이지 않음'과 뒤 키 확인이 어긋나던 Search!60 사례).
 - 2026-12-03 Claude: 웹 새 검수 Step 4 "검수할 시트"를 고를 수 있게 함 (시트마다 자동 대상·진입 경로 있는 단계 수, 체크박스, `tc.ts --sheet`, `spikes/p0-8-e2e/selectSteps.ts`, `apps/web/server/sheets.ts`, `apps/web/src/sheets.ts`). `--sheet`가 없으면 예전처럼 `--screen`(기본 4).
 - 2026-12-03 Claude: 사용자 지적("시트를 박아 두면 새 프로젝트 TC에서 안 됨")으로 새 검수 순서를 파일 → **TC에서 읽은 시트 고르기** → 앱 주소 → 실행 환경으로 바꾸고, 시트 목록을 읽지 못하거나 고르지 않으면 시작하지 않게 함(화면 4.x 대체 실행 없앰, 서버도 400). generality.sh Git Bash Node 경로 수정.
+- 2026-12-03 Claude: Search!34 틀린 Fail 두 원인 고침 — ① 콜아웃이 팝업 전체 하나뿐인 화면에서 키 문장의 따옴표 이름을 그 콜아웃 목업 글자 속 항목으로 읽어 제자리를 기대함 → 누르기 전 요소가 목록이 아니면 이름으로 다른 요소(팝업을 연 4.2 ⑤)를 찾음(`common.ts` checkSpecMove, `specMove.test.ts`) ② 켜고 끈 상태 결과는 늦게 그려지거나 사라질 수 있어 판정이 바뀔 쪽으로 `timing.consequenceWaitMs`(기본 5초)까지 기다림.
+- 2026-12-03 Claude: Search!34 남은 조건 — "이전 기록이 있을 경우 보여줌"에서 켜짐 뒤 영역이 아예 없으면 꺼 둔 동안 지워졌는지 가릴 수 없어 Fail 대신 확인 필요(`consequence.ts`). PC 자료: 꺼짐 뒤 4.2 재진입에서 영역 없음(Pass), 켜짐 뒤에도 없음 — 앱이 꺼짐에서 기록을 지우는 것으로 보임. generality.sh 기준 폴더가 없으면 비교를 건너뛰고 적음.

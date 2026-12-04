@@ -121,8 +121,23 @@ describe('revealedLink', () => {
 		expect(found?.reason).toContain('새로 나타난 요소');
 	});
 
-	it('처음 화면에도 있던 요소를 다시 고른 것이면 받아들이지 않는다', () => {
+	it('처음 화면에도 보이던 요소를 다시 고른 것이면 받아들이지 않는다', () => {
 		expect(revealedLink(TOP, AFTER, AFTER)).toBeNull();
+	});
+
+	it('처음부터 DOM에 있었어도 화면 밖(페이지 아래)에 있다가 보이게 된 요소는 새로 나타난 것', () => {
+		const offscreen = snap([
+			...BEFORE.nodes,
+			{
+				parent: 0,
+				tag: 'button',
+				classes: ['GoTop_btn', 'spottable'],
+				spotlightId: 'go-top-button',
+				focusable: true,
+				rect: r(1780, 1146, 90, 90)
+			}
+		]);
+		expect(revealedLink(TOP, offscreen, AFTER)?.selector?.selector).toBe('[data-spotlight-id="go-top-button"]');
 	});
 
 	it('새 요소가 번호 이름 카드뿐이면 (선택자가 안정적이지 않음) 받아들이지 않는다', () => {

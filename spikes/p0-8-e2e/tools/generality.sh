@@ -35,6 +35,12 @@ ASSIST_ARGS=()
 BASE_SEARCH_PROFILE="${QA_BASE_SEARCH_PROFILE:-out/auto-2026-12-01T23-13-31}"
 BASE_SEARCH_RUN="${QA_BASE_SEARCH_RUN:-out/tc-2026-12-01T23-15-07}"
 BASE_SETTINGS_PROFILE="${QA_BASE_SETTINGS_PROFILE:-out/auto-2026-12-02T00-07-25}"
+# 기준 폴더가 이 out/에 없으면(다른 폴더에서 잰 경우) 비교를 건너뛰고 그 사실을 결과에 적는다 (QA_BASE_*로 경로를 준다)
+base_ok() {
+  [ -e "$1" ] && return 0
+  echo "$2 기준 비교 건너뜀: 기준 $1 없음 (QA_BASE_* 환경 변수로 기준 실행 경로를 주세요)" >> out/generality.txt
+  return 1
+}
 
 mkdir -p out
 : > out/generality.txt
@@ -45,8 +51,8 @@ for CH in "$@"; do
   P=out/$(grep -o "auto-20[0-9T-]*" "out/gen-auto-$CH.log" | tail -1)
   echo "## chapter $CH profile $P" >> out/generality.txt
   grep -E "^- 화면 [0-9]+개|^- 콜아웃 연결|로컬 AI (연결|해석) 보조|^  [0-9.]+ .*로컬 AI" "out/gen-auto-$CH.log" >> out/generality.txt
-  [ "$CH" = "4" ] && node tools/diff-profile.mjs "$BASE_SEARCH_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Search 자동 프로필 기준 대비 /' >> out/generality.txt
-  [ "$CH" = "7" ] && node tools/diff-profile.mjs "$BASE_SETTINGS_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Settings 자동 프로필 기준 대비 /' >> out/generality.txt
+  [ "$CH" = "4" ] && base_ok "$BASE_SEARCH_PROFILE/auto-profile.local.json" "Search 자동 프로필" && node tools/diff-profile.mjs "$BASE_SEARCH_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Search 자동 프로필 기준 대비 /' >> out/generality.txt
+  [ "$CH" = "7" ] && base_ok "$BASE_SETTINGS_PROFILE/auto-profile.local.json" "Settings 자동 프로필" && node tools/diff-profile.mjs "$BASE_SETTINGS_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Settings 자동 프로필 기준 대비 /' >> out/generality.txt
   cp "$TC_SRC" "$TC"
   RUN_AI=()
   [ "$CH" = "4" ] && RUN_AI=("${AI_ARGS[@]}")
@@ -60,7 +66,7 @@ case " $* " in *" 4 "*)
   D=out/$(grep -o "tc-20[0-9T-]*" out/gen-run-4.log | tail -1)
   P4=out/$(grep -o "auto-20[0-9T-]*" out/gen-auto-4.log | tail -1)
   echo "## Search 조건별 판정: 기준 실행 대비 (차이 0이어야 함 — 차이가 나면 원인 확인 전 머지 금지)" >> out/generality.txt
-  node tools/diff-result.mjs "$BASE_SEARCH_RUN/result.json" "$D/result.json" >> out/generality.txt
+  base_ok "$BASE_SEARCH_RUN/result.json" "Search 조건별" && node tools/diff-result.mjs "$BASE_SEARCH_RUN/result.json" "$D/result.json" >> out/generality.txt
   npx tsx mutate.ts "$TC_SRC" --baseline "$D/result.json" --out "$DL/TC_gen-mut.xlsx" --sheet Search --kinds key,count,exact-text > /dev/null 2>&1
   npx tsx tc.ts "$DL/TC_gen-mut.xlsx" --profile "$P4/auto-profile.local.json" --spec "$SPEC" --mutations "$DL/TC_gen-mut.xlsx.mutations.json" "${AI_ARGS[@]}" > out/gen-mut.log 2>&1
   grep -E "^틀린 TC 검출" out/gen-mut.log | tail -1 >> out/generality.txt
