@@ -5,6 +5,16 @@
 
 ## 0. 먼저 읽을 것 — 지금 상태 한눈에 (다음 작업자용 요약)
 
+### ★ 2026-12-04 밤 최신 상태 — 검수 웹 화면 다듬기 (브랜치 `feat/web-ui-polish` → `feat/auto-profile-no-seed`, 웹만 바뀜)
+
+사용자 요청(12-04): 로고·이름이 별로, 헤더 '로컬 PC · 로컬 LLM만 사용'과 footer '규칙 기반 판정 + 로컬 AI 보조 …' 삭제, 실시간 미리보기 키우기, 실행 중 미리보기 아래에 진행 중 단계 카드(단계 목록 누르면 그 단계로), 결과 보고서 HTML이 txt 같음.
+
+- **이름**: `TVLens QA` → **FocusProof** (로고 마크 없앰, 글자만). 다른 후보: TVeri, SpecRemote. 바꾼 곳: `apps/web/src/App.tsx`(헤더·footer), `apps/web/index.html`(탭 제목), 보고서 footer.
+- **검수 중 화면**(`apps/web/src/pages/LiveRun.tsx`): 페이지 폭 1560px(`.page.wide`), 양옆 열 280/300px → 미리보기 약 1.5배. 미리보기 아래 `FocusCard` — 단계 ID·화면 번호·이름·상태 칩, 끝난 단계는 조건마다 판정(✓ 일치 / 확인 안 함 …), 진행 중이면 지금 하는 일·경과·리모컨 입력. 단계 목록을 누르면 그 단계로 고정(파란 테두리), "진행 중 단계로" 또는 같은 단계를 다시 누르면 진행을 따라감. 고르는 규칙은 순수 함수 `focusedStep`(`apps/web/src/live.ts`, 테스트 있음). 바로 확인 카드는 예전처럼 그 자리에서 펼침.
+- **결과 보고서**(`apps/web/server/report.ts`): 남색 머리띠, 요약 카드(판정 색), 분포 막대, 목차, 표 카드, 단계 카드 왼쪽 판정 색 줄, 캡처 격자, 인쇄용 CSS. 내용·문구는 그대로.
+- **검사**: `pnpm check` 통과(112파일·901테스트). 가짜 실시간 이벤트로 검수 중 화면, 예시 실행으로 보고서를 캡처해 확인. PC 실제 검수로는 아직 안 봄.
+
+
 ### ★ 2026-12-04 저녁 최신 상태 — 씨앗 없이 Search 판정 22/23 (브랜치 `feat/search-no-seed` → `feat/auto-profile-no-seed`)
 
 목표(사용자 확정 12-04): 씨앗 프로필 없이(앱 주소 + 테스트 데이터 `query=inche`만, 웹과 같은 `tc.ts --auto --url … --data …`) 만든 자동 프로필로 Search 검수 시 **판정까지 끝난 단계(Pass·Fail·확인 필요) ≥17/23, 미실행은 세지 않음, 틀린 Pass 0**. 이번 시연은 Search만 (Settings는 머지 조건 아님).
@@ -376,3 +386,4 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 - 2026-12-03 Claude: 사용자 지적("시트를 박아 두면 새 프로젝트 TC에서 안 됨")으로 새 검수 순서를 파일 → **TC에서 읽은 시트 고르기** → 앱 주소 → 실행 환경으로 바꾸고, 시트 목록을 읽지 못하거나 고르지 않으면 시작하지 않게 함(화면 4.x 대체 실행 없앰, 서버도 400). generality.sh Git Bash Node 경로 수정.
 - 2026-12-03 Claude: Search!34 틀린 Fail 두 원인 고침 — ① 콜아웃이 팝업 전체 하나뿐인 화면에서 키 문장의 따옴표 이름을 그 콜아웃 목업 글자 속 항목으로 읽어 제자리를 기대함 → 누르기 전 요소가 목록이 아니면 이름으로 다른 요소(팝업을 연 4.2 ⑤)를 찾음(`common.ts` checkSpecMove, `specMove.test.ts`) ② 켜고 끈 상태 결과는 늦게 그려지거나 사라질 수 있어 판정이 바뀔 쪽으로 `timing.consequenceWaitMs`(기본 5초)까지 기다림.
 - 2026-12-03 Claude: Search!34 남은 조건 — "이전 기록이 있을 경우 보여줌"에서 켜짐 뒤 영역이 아예 없으면 꺼 둔 동안 지워졌는지 가릴 수 없어 Fail 대신 확인 필요(`consequence.ts`). PC 자료: 꺼짐 뒤 4.2 재진입에서 영역 없음(Pass), 켜짐 뒤에도 없음 — 앱이 꺼짐에서 기록을 지우는 것으로 보임. generality.sh 기준 폴더가 없으면 비교를 건너뛰고 적음.
+- 2026-12-04 Claude: 검수 웹 화면 다듬기 — 이름 FocusProof, 로고·로컬 문구·footer 문구 삭제, 미리보기 확대 + 진행 중 단계 카드(단계 목록으로 전환, `focusedStep`), 결과 보고서 CSS. 웹만 바뀜.

@@ -1,5 +1,5 @@
 import { KEY_LABEL } from './api';
-import type { LiveState, Run, TrailItem } from './api';
+import type { LiveState, Planned, Run, Step, TrailItem } from './api';
 
 /**
  * 검수 중 화면의 실시간 상태: 서버(/api/stream)가 보내는 이벤트를 모은다 (순수 함수).
@@ -140,4 +140,37 @@ export function logTone(line: string): 'step' | 'pass' | 'fail' | 'review' | 'mu
 export function sheetNames(keys: readonly string[]): string {
 	const sheets = [...new Set(keys.map((k) => k.split('!')[0] ?? '').filter((s) => s !== ''))];
 	return sheets.length === 0 ? '' : `${sheets.join(', ')} 시트`;
+}
+
+/** 미리보기 아래 카드에 보일 단계 */
+export interface FocusedStep {
+	key: string;
+	/** 실행 계획의 그 단계 (없으면 null) */
+	plan: Planned | null;
+	/** 끝난 단계의 결과 (아직이면 null) */
+	step: Step | null;
+	/** 지금 실행 중인 단계인가 */
+	running: boolean;
+	/** 사용자가 단계 목록에서 고른 단계인가 (아니면 진행을 따라간다) */
+	pinned: boolean;
+	/** 이 단계의 리모컨 입력 기록 */
+	trail: TrailItem[];
+}
+
+/**
+ * 미리보기 아래 카드의 단계: 사용자가 고른 단계가 있으면 그것, 없으면 지금 진행 중인 단계,
+ * 단계 사이에는 직전에 끝난 단계. 고른 단계가 계획에 없으면 진행을 따라간다
+ */
+export function focusedStep(run: Run, planned: readonly Planned[], picked: string | null): FocusedStep | null {
+	const byKey = new Map(run.steps.map((s) => [s.key, s]));
+	const make = (key: string, pinned: boolean): FocusedStep => {
+		const step = byKey.get(key) ?? null;
+		const running = step === null && key === run.current;
+		const trail = running ? (run.currentTrail ?? []) : (step?.trail ?? []);
+		return { key, plan: planned.find((p) => p.key === key) ?? null, step, running, pinned, trail };
+	};
+	if (picked !== null && (planned.some((p) => p.key === picked) || byKey.has(picked))) return make(picked, true);
+	if (run.current !== null) return make(run.current, false);
+	const last = run.steps.at(-1);
+	return last === undefined ? null : make(last.key, false);
 }
