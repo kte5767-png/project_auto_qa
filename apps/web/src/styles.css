@@ -1245,3 +1245,42 @@ tr.click:hover td {
 .process .p b {
 	margin-top: 0;
 }
+
+/* 바탕과 내용 구분 (바탕 한 단계 진하게, 카드 테두리 또렷하게) */
+:root {
+	--bg: #eaeff6;
+	--line: #dbe3ef;
+	--navy-tone: linear-gradient(120deg, #0b2559 0%, #112f6c 55%, #173d84 100%);
+}
+.card,
+.stat {
+	border-color: #d6dfec;
+}
+th {
+	background: #f3f6fb;
+}
+
+/* 넓은 남색 면은 은은한 명암으로 (한 가지 색만으로 납작해 보이지 않게) */
+.page > .hero::before {
+	background-color: #0b2559;
+	background-image:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 300' preserveAspectRatio='xMaxYMin slice'%3E%3Ccircle cx='470' cy='-30' r='190' fill='none' stroke='%23ffffff' stroke-opacity='0.18' stroke-width='1.2'/%3E%3Cpath d='M260 196 L600 140 L600 166 L232 226 Z' fill='%231E4C8F'/%3E%3Cpath d='M160 214 L350 182 L336 202 L146 234 Z' fill='%23DCE6F3' fill-opacity='0.16'/%3E%3Cpath d='M460 70 L600 48 L600 64 L446 90 Z' fill='%23DCE6F3' fill-opacity='0.16'/%3E%3C/svg%3E"),
+		var(--navy-tone);
+	background-repeat: no-repeat;
+	background-position:
+		right top,
+		0 0;
+	background-size:
+		auto 100%,
+		100% 100%;
+}
+.foot,
+.quick-head,
+.summary .head {
+	background: var(--navy-tone);
+}
+
+/* 수치 카드: 판정 색이 아래로 옅게 번진 바탕 */
+.stats > .stat {
+	background: linear-gradient(180deg, color-mix(in srgb, var(--tone, var(--navy)) 7%, #fff) 0%, #fff 70%);
+}
