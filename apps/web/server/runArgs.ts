@@ -10,6 +10,8 @@ export interface AiRunOptions {
 	aiOnDisagree?: 'mark' | 'review';
 	/** 로컬 AI로 TC 해석 보조 (tc.ts --ai-assist): 코드가 키 방향으로 추정한 대상만 묻고 같을 때만 확정 */
 	aiAssist?: boolean;
+	/** 교차 확인에 쓸 최대 시간(분, tc.ts --ai-budget-min). 넘기면 남은 조건은 묻지 않는다 */
+	aiBudgetMin?: number;
 }
 
 /** 모델 이름은 Ollama 이름 글자만 (명령줄에 그대로 넘기므로) */
@@ -25,6 +27,12 @@ export function aiArgs(args: AiRunOptions): string[] {
 		if (args.aiOnDisagree !== 'mark' && args.aiOnDisagree !== 'review')
 			throw new Error('불일치 처리는 mark(표시만) 또는 review(일치 시에만 확정)입니다');
 		out.push('--ai-on-disagree', args.aiOnDisagree);
+	}
+	if (args.aiCheck === true && args.aiBudgetMin !== undefined) {
+		const m = Number(args.aiBudgetMin);
+		if (!Number.isFinite(m) || m <= 0 || m > 120)
+			throw new Error(`교차 확인 시간은 0보다 크고 120분 이하입니다: ${String(args.aiBudgetMin)}`);
+		out.push('--ai-budget-min', String(m));
 	}
 	return out;
 }

@@ -5,7 +5,14 @@ import { OllamaClient } from '@auto-qa/llm';
 import { startFakeOllama } from '@auto-qa/llm/testing';
 import type { FakeChatRequest, FakeOllama } from '@auto-qa/llm/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { crossCheckSteps, crossRunText, DEFAULT_CROSS_RUN, orderItems, stepsUnder } from './crossCheck';
+import {
+	crossCheckSteps,
+	crossReportText,
+	crossRunText,
+	DEFAULT_CROSS_RUN,
+	orderItems,
+	stepsUnder
+} from './crossCheck';
 import type { CrossStep } from './crossCheck';
 import { pickItems } from './ai-review';
 
@@ -53,12 +60,12 @@ function answer(req: FakeChatRequest): string {
 }
 
 describe('orderItems', () => {
-	it('코드가 판정한 조건(교차 확인)을 먼저, 정하지 못한 조건(AI 의견)을 나중에', () => {
+	it('정하지 못한 조건(확인 필요, AI 의견)을 먼저, 코드가 판정한 조건(교차 확인)을 나중에', () => {
 		const order = orderItems(pickItems(STEPS, true)).map((i) => [i.key, i.mode]);
 		expect(order).toEqual([
+			['Search!4', 'review'],
 			['Search!2', 'shadow'],
-			['Search!3', 'shadow'],
-			['Search!4', 'review']
+			['Search!3', 'shadow']
 		]);
 	});
 });
@@ -84,7 +91,7 @@ describe('crossCheckSteps (가짜 Ollama)', () => {
 		const { steps, summary } = await crossCheckSteps(STEPS, dir, client, DEFAULT_CROSS_RUN, (_d, _t, k) => {
 			if (k !== null) seen.push(k);
 		});
-		expect(seen).toEqual(['Search!2', 'Search!3', 'Search!4']);
+		expect(seen).toEqual(['Search!4', 'Search!2', 'Search!3']);
 		expect(steps.map((s) => [s.key, s.status, s.cross?.status ?? null])).toEqual([
 			['Search!2', 'pass', 'agree'],
 			['Search!3', 'fail', 'disagree'],
@@ -92,6 +99,14 @@ describe('crossCheckSteps (가짜 Ollama)', () => {
 			['Search!5', 'not-run', null]
 		]);
 		expect(steps[2]?.cross?.items[0]?.ai?.reason).toBe('팝업 보임');
+		// 확인 필요 단계: 판정은 그대로, AI 의견은 설명(TC 엑셀 이유 칸)에 한 줄로
+		expect(steps[2]?.explanation.split('\n')).toEqual([
+			'조작 → 결과 자동 확인은 아직 없음',
+			'[로컬 AI 의견] "선택 시 팝업 노출" 통과로 보임 (신뢰도 0.95) — 팝업 보임'
+		]);
+		// 코드가 판정한 단계 설명은 그대로 (표시만)
+		expect(steps[0]?.explanation).toBe('');
+		expect(steps[1]?.explanation).toBe('기대 3개 / 실제 2개');
 		expect(summary).toMatchObject({ connected: true, asked: 3, planned: 3, agree: 1, disagree: 1, changed: [] });
 		expect(crossRunText(summary)).toMatch(
 			/^코드·AI 교차 확인 \(gemma4:e4b, 표시만\): 조건 3\/3개 물음 — 일치 1 · 불일치 1/
@@ -120,10 +135,34 @@ describe('crossCheckSteps (가짜 Ollama)', () => {
 		const review = stepsUnder(marked, { ...DEFAULT_CROSS_RUN, onDisagree: 'review' });
 		expect(review.map((s) => s.status)).toEqual(['pass', 'needs-review', 'needs-review', 'not-run']);
 		expect(review[1]?.cross?.changed).toBe(true);
-		// review로 내린 결과에서 다시 표시만으로: 코드 판정·설명으로 돌아간다
+		// review로 내린 결과에서 다시 표시만으로: 코드 판정·설명(+ AI 의견 한 줄)으로 돌아간다, 의견이 겹쳐 붙지 않음
 		const back = stepsUnder(review, { ...DEFAULT_CROSS_RUN, onDisagree: 'mark' });
-		expect(back.map((s) => [s.status, s.explanation])).toEqual(STEPS.map((s) => [s.status, s.explanation]));
+		expect(back.map((s) => [s.status, s.explanation])).toEqual(marked.map((s) => [s.status, s.explanation]));
+		expect(back.map((s) => s.status)).toEqual(STEPS.map((s) => s.status));
 		expect(fake.requests.length - before).toBe(asked);
+	});
+
+	it('리포트 절: 실행 요약 + 확인 필요 조건 AI 의견 + 코드와 다르게 본 조건', async () => {
+		const client = new OllamaClient({ host: fake.url });
+		const { steps, summary } = await crossCheckSteps(STEPS, dir, client, DEFAULT_CROSS_RUN);
+		const text = crossReportText(summary, steps);
+		expect(text).toContain('## 로컬 AI 교차 확인');
+		expect(text).toContain(crossRunText(summary));
+		expect(text).toContain('### 확인 필요 조건에 대한 AI 의견 (1)');
+		expect(text).toContain('- Search!4 [로컬 AI 의견] "선택 시 팝업 노출" 통과로 보임 (신뢰도 0.95) — 팝업 보임');
+		expect(text).toContain('### 코드와 AI가 다르게 본 조건 (1)');
+		expect(text).toContain('- Search!3 "결과 3개 노출" — 코드 실패, 로컬 AI 통과 (3개로 보임)');
+		expect(text).toContain('확인 필요로 남깁니다');
+	});
+
+	it('리포트 절: Ollama에 연결하지 못하면 건너뛰었다고만 적는다', async () => {
+		const off = new OllamaClient({ host: 'http://127.0.0.1:1', timeoutMs: 2000 });
+		const { steps, summary } = await crossCheckSteps(STEPS, dir, off);
+		const text = crossReportText(summary, steps);
+		expect(text).toContain('하지 못함');
+		expect(text).toContain('판정은 코드대로');
+		expect(text).not.toContain('### 확인 필요 조건');
+		expect(steps.map((s) => s.explanation)).toEqual(STEPS.map((s) => s.explanation));
 	});
 
 	it('시간 예산을 넘기면 남은 조건은 묻지 않는다', async () => {
@@ -138,6 +177,8 @@ describe('crossCheckSteps (가짜 Ollama)', () => {
 			() => (t += 600)
 		);
 		expect(summary.asked).toBe(1);
+		// 시간이 모자라도 확인 필요 조건의 AI 의견은 먼저 받는다
+		expect(steps[2]?.cross?.items[0]?.ai?.verdict).toBe('pass');
 		expect(steps[1]?.cross?.status).toBe('not-checked');
 		expect(steps[1]?.cross?.counts.skipped).toBe(1);
 	});

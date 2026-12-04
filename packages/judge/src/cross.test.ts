@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { applyCross, compareItem, countCross, crossStatus, crossSummary, DEFAULT_CROSS_OPTIONS } from './cross';
+import {
+	aiOpinionLines,
+	applyCross,
+	compareItem,
+	countCross,
+	crossStatus,
+	crossSummary,
+	DEFAULT_CROSS_OPTIONS,
+	stripCrossLines
+} from './cross';
 import type { CrossItem } from './cross';
 
 const ai = (verdict: 'pass' | 'fail' | 'uncertain' | null, confidence: number | null = 0.9, reason = '근거') => ({
@@ -104,6 +113,66 @@ describe('applyCross', () => {
 			[item('review', 'needs-review', ai('pass', 0.99))],
 			opts
 		);
-		expect(r).toMatchObject({ status: 'needs-review', explanation: 'TV에서만', cross: { status: 'uncertain' } });
+		expect(r).toMatchObject({ status: 'needs-review', cross: { status: 'uncertain' } });
+		// AI 의견은 설명(TC 엑셀 Issue Detail)에 한 줄로 붙는다 — 판정은 그대로
+		expect(r.explanation.split('\n')).toEqual([
+			'TV에서만',
+			'[로컬 AI 의견] "포커스가 이동한다" 통과로 보임 (신뢰도 0.99) — 근거'
+		]);
+	});
+
+	it('표시만(mark)에서도 확인 필요 조건의 AI 의견을 설명에 붙인다', () => {
+		const r = applyCross({ status: 'needs-review', explanation: '' }, 'm', [
+			item('review', 'needs-review', ai('fail', 0.7, '팝업이 안 보임'))
+		]);
+		expect(r.status).toBe('needs-review');
+		expect(r.explanation).toBe('[로컬 AI 의견] "포커스가 이동한다" 실패로 보임 (신뢰도 0.70) — 팝업이 안 보임');
+	});
+
+	it('불일치로 내린 단계에도 AI 의견은 코드 설명 뒤에', () => {
+		const opts = { ...DEFAULT_CROSS_OPTIONS, onDisagree: 'review' as const };
+		const r = applyCross(
+			fail,
+			'm',
+			[item('shadow', 'fail', ai('pass')), item('review', 'needs-review', ai('pass', 0.6))],
+			opts
+		);
+		const lines = r.explanation.split('\n');
+		expect(lines).toHaveLength(3);
+		expect(lines[0]).toMatch(/^\[교차 확인 불일치\]/);
+		expect(lines[1]).toBe('기대: 3개 / 실제: 2개');
+		expect(lines[2]).toBe('[로컬 AI 의견] "포커스가 이동한다" 통과로 보임 (신뢰도 0.60) — 근거');
+	});
+});
+
+describe('aiOpinionLines', () => {
+	it('코드가 정하지 못한 조건의 AI 답만, 판단 불가·오류·못 물음은 빼고', () => {
+		expect(
+			aiOpinionLines([
+				item('review', 'needs-review', ai('pass', 0.9, ' 팝업 보임 ')),
+				item('review', 'needs-review', ai('uncertain')),
+				item('review', 'needs-review', ai(null)),
+				item('review', 'needs-review', null),
+				item('shadow', 'pass', ai('fail'))
+			])
+		).toEqual(['[로컬 AI 의견] "포커스가 이동한다" 통과로 보임 (신뢰도 0.90) — 팝업 보임']);
+	});
+
+	it('신뢰도 기준 미만이면 낮음 표시, 신뢰도·근거가 없으면 생략', () => {
+		const low = { ...ai('fail', 0.3), reason: '' };
+		const none = { ...ai('pass', null), reason: '' };
+		expect(aiOpinionLines([item('review', 'needs-review', low), item('review', 'needs-review', none)])).toEqual([
+			'[로컬 AI 의견] "포커스가 이동한다" 실패로 보임 (신뢰도 0.30, 신뢰도 낮음)',
+			'[로컬 AI 의견] "포커스가 이동한다" 통과로 보임'
+		]);
+	});
+});
+
+describe('stripCrossLines', () => {
+	it('교차 확인이 붙인 줄(불일치·AI 의견)만 떼고 코드 설명은 남긴다', () => {
+		expect(stripCrossLines('[교차 확인 불일치] a\n기대 3개\n[로컬 AI 의견] b\n실제 2개')).toBe(
+			'기대 3개\n실제 2개'
+		);
+		expect(stripCrossLines('')).toBe('');
 	});
 });

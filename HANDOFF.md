@@ -5,6 +5,19 @@
 
 ## 0. 먼저 읽을 것 — 지금 상태 한눈에 (다음 작업자용 요약)
 
+### ★ 2026-12-04 최신 상태 (오후) — 로컬 AI가 결과에 보이게 함 (브랜치 `feat/ai-visible` → `feat/auto-profile-no-seed`)
+
+사용자 지시(12-04): "AI를 좀 살려봐" — AI 기반 QA인데 AI를 거의 안 쓰는 것처럼 보인다. 확인 결과 교차 확인(PR #49)·해석 보조(PR #50)는 있었지만 **기본으로 꺼져 있고, 켜도 확인 필요 단계의 AI 의견이 엑셀·리포트에 안 남았음**. 이번에 한 일(판정 규칙은 그대로, AI 혼자 Pass 확정 없음):
+
+- **확인 필요 조건의 AI 의견을 단계 설명에 한 줄로** (`packages/judge/src/cross.ts` `aiOpinionLines`·`stripCrossLines`): `[로컬 AI 의견] "조건" 통과로 보임 (신뢰도 0.90) — 근거`. 설명이 그대로 TC 엑셀 Issue Detail(`[확인 필요] …` 뒤)과 report.md·보고서에 들어감. 판정은 바꾸지 않음.
+- **묻는 순서를 확인 필요 조건 먼저**로 바꿈 (`crossCheck.ts` `orderItems`) — 시간 예산이 짧아도 사람이 볼 단계에 AI 의견이 꼭 붙게.
+- **report.md에 "로컬 AI 교차 확인" 절** (`crossReportText`): 실행 요약, 확인 필요 조건 AI 의견 목록, 코드와 AI가 다르게 본 조건 목록. Ollama 없으면 "하지 못함 · 판정은 코드대로"만.
+- **웹 결과 맨 위 "로컬 AI가 한 일" 카드** + 확인 필요 목록에 "로컬 AI 의견" 칩 + 의견만 있는 단계 칩은 "AI 판단 불가" 대신 "AI 의견 있음" (`apps/web/src/cross.ts` `aiWork`·`stepCrossChip`). 끈 채 돈 실행은 "켜면 의견이 붙는다"고 안내.
+- **웹 기본값: 로컬 AI 교차 확인 켬, 예산 5분**(`aiBudgetMin` → `tc.ts --ai-budget-min`). 단 `out/web-settings.json`에 예전에 `aiCheck:false`가 저장돼 있으면 그 값이 이김 → 새 검수 화면에서 체크박스를 켜면 됨. CLI(`pnpm spike:tc-run`) 기본은 그대로 꺼짐(측정 스크립트 회귀 없음).
+- 검사: `pnpm check` 통과(109파일·861테스트). 가짜 Ollama로 흐름·연결 실패 모두 테스트. 실제 gemma4:e4b로 Search 시트 확인은 **아직 사용자 PC에서 안 돌림**(이 클라우드에는 Ollama·회사 TC 없음).
+
+**다음 할 일**: ① 사용자 PC에서 Search 시트를 교차 확인 켜고 한 번 실행 → 엑셀 Issue Detail·웹 카드에 AI 의견이 붙는지, 판정(18/23·틀린 Pass 0)이 그대로인지 확인 ② 아래 "자동 프로필" 할 일 순서 그대로.
+
 ### ★ 2026-12-04 최신 상태 — 자동 프로필(씨앗 없이) 이어받는 작업자는 여기부터
 
 사용자 지시(12-04): "자동프로필은 인수인계해서 다른 AI가 만든다". 이전 작업자는 여기서 멈추고 시연 영상만 맡음.
@@ -262,6 +275,8 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 - 기다림: 없음. (로그인 안 된 상태가 필요한 TC를 어떻게 할지는 필요해지면 사용자에게 물을 것.)
 
 ## 7. 작업 기록 (최신이 위)
+
+- 2026-12-04 Claude: 로컬 AI 결과 노출 — 확인 필요 조건 AI 의견을 Issue Detail·report.md·웹 "로컬 AI가 한 일" 카드에, 확인 필요 조건 먼저 묻기, 웹 기본 교차 확인 켬(5분). 판정 규칙 변경 없음.
 
 - 2026-12-04 Claude: 사용자 지시로 자동 프로필 작업을 다른 AI에 넘김. main 02e70ed를 `feat/auto-profile-no-seed`에 합치고(tc.ts 스냅숏·import, generality.sh, 이 파일 충돌 해결, `pnpm check` 통과) 0번 맨 위에 12-04 상태·다음 할 일을 적음.
 

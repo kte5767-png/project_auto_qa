@@ -166,7 +166,7 @@ import { DEFAULT_LIVE_OPTIONS, LiveReporter, isRunId } from './live';
 import { ASSIST_PROMPT_VERSION, askPicks, DEFAULT_PICK_OPTIONS, OllamaClient } from '@auto-qa/llm';
 import { applyLinkPick, applyTargetPicks, entryRefs, linkJob, targetTasks } from './aiAssist';
 import type { LinkJob } from './aiAssist';
-import { crossCheckSteps, crossRunText, DEFAULT_CROSS_RUN, stepsUnder } from './crossCheck';
+import { crossCheckSteps, crossReportText, crossRunText, DEFAULT_CROSS_RUN, stepsUnder } from './crossCheck';
 import type { CrossRunSummary } from './crossCheck';
 import {
 	PROFILE_FORMAT,
@@ -4260,6 +4260,7 @@ async function main(): Promise<void> {
 			join(out, 'report.md'),
 			report(profile, url, basename(tcPath), steps, sc, det) +
 				(cmp.length > 0 ? `\n${cmp.join('\n')}` : '') +
+				(cross === null ? '' : crossReportText(cross, steps)) +
 				(assist === null
 					? ''
 					: [

@@ -198,6 +198,8 @@ export interface Settings {
 	aiOnDisagree?: 'mark' | 'review';
 	/** 코드가 정하지 못한 키 동작 대상만 로컬 AI에 묻고, 코드 추정과 같을 때만 확정 */
 	aiAssist?: boolean;
+	/** 교차 확인에 쓸 최대 시간(분). 넘기면 남은 조건은 묻지 않는다 */
+	aiBudgetMin?: number;
 	/** 검수할 시트 (TC 파일에서 읽은 시트 이름, 하나 이상) */
 	sheets?: string[];
 }

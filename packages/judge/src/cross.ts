@@ -104,9 +104,46 @@ function aiLine(item: CrossItem): string {
 	return `${LABEL[ai.verdict ?? ''] ?? '-'}${conf}${ai.reason === '' ? '' : ` — ${ai.reason}`}`;
 }
 
+/** AI 의견 줄의 머리말 (TC 엑셀 Issue Detail·보고서에 그대로 들어간다) */
+export const AI_OPINION_PREFIX = '[로컬 AI 의견]';
+export const CROSS_DISAGREE_PREFIX = '[교차 확인 불일치]';
+
+const OPINION_LABEL: Record<AiVerdictValue, string> = {
+	pass: '통과로 보임',
+	fail: '실패로 보임',
+	uncertain: '판단 불가'
+};
+
+/**
+ * 코드가 정하지 못한 조건(review)에 로컬 AI가 낸 의견을 사람이 읽을 줄로 만든다 (순수 함수).
+ * 판정은 바꾸지 않는다: "통과로 보임"이어도 단계는 확인 필요 그대로다 (AI 혼자 Pass 확정 금지, D-036).
+ * 답이 없거나(오류) 판단 불가인 조건은 적지 않는다. 신뢰도 기준 미만이면 "(신뢰도 낮음)"을 붙인다.
+ */
+export function aiOpinionLines(items: readonly CrossItem[], options: CrossOptions = DEFAULT_CROSS_OPTIONS): string[] {
+	const out: string[] = [];
+	for (const i of items) {
+		if (i.mode !== 'review' || i.ai === null || i.ai.verdict === null || i.ai.verdict === 'uncertain') continue;
+		const conf = i.ai.confidence;
+		const low = conf !== null && conf < options.minConfidence ? ', 신뢰도 낮음' : '';
+		const confText = conf === null ? '' : ` (신뢰도 ${conf.toFixed(2)}${low})`;
+		const reason = i.ai.reason.trim() === '' ? '' : ` — ${i.ai.reason.trim()}`;
+		out.push(`${AI_OPINION_PREFIX} "${i.clause}" ${OPINION_LABEL[i.ai.verdict]}${confText}${reason}`);
+	}
+	return out;
+}
+
+/** 설명에서 교차 확인이 붙인 줄(불일치·AI 의견)을 떼어 코드 설명만 남긴다 */
+export function stripCrossLines(text: string): string {
+	return text
+		.split('\n')
+		.filter((l) => !l.startsWith(CROSS_DISAGREE_PREFIX) && !l.startsWith(AI_OPINION_PREFIX))
+		.join('\n');
+}
+
 /**
  * 단계 하나에 교차 확인 결과를 적용한다 (순수 함수).
- * 판정이 바뀌는 것은 onDisagree 'review'에서 불일치가 있을 때뿐이다 (Pass/Fail → 확인 필요)
+ * 판정이 바뀌는 것은 onDisagree 'review'에서 불일치가 있을 때뿐이다 (Pass/Fail → 확인 필요).
+ * 코드가 정하지 못한 조건에 AI 의견이 있으면 설명 끝에 [로컬 AI 의견] 줄을 붙인다 (판정은 그대로)
  */
 export function applyCross(
 	step: { status: Verdict | 'not-run'; explanation: string },
@@ -119,14 +156,22 @@ export function applyCross(
 	const demote =
 		options.onDisagree === 'review' && status === 'disagree' && (step.status === 'pass' || step.status === 'fail');
 	const cross: StepCross = { status, model, counts, items: [...items], changed: demote, codeStatus: step.status };
-	if (!demote) return { status: step.status, explanation: step.explanation, cross };
+	const opinions = aiOpinionLines(items, options);
+	if (!demote)
+		return {
+			status: step.status,
+			explanation: [step.explanation, ...opinions].filter((x) => x !== '').join('\n'),
+			cross
+		};
 	const lines = items
 		.filter((i) => compareItem(i, options) === 'disagree')
-		.map((i) => `[교차 확인 불일치] "${i.clause}" — 코드 ${LABEL[i.code ?? ''] ?? '-'}, 로컬 AI ${aiLine(i)}`);
+		.map(
+			(i) => `${CROSS_DISAGREE_PREFIX} "${i.clause}" — 코드 ${LABEL[i.code ?? ''] ?? '-'}, 로컬 AI ${aiLine(i)}`
+		);
 	const before = step.status === 'pass' ? '' : step.explanation;
 	return {
 		status: 'needs-review',
-		explanation: [...lines, before].filter((x) => x !== '').join('\n'),
+		explanation: [...lines, before, ...opinions].filter((x) => x !== '').join('\n'),
 		cross
 	};
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CrossItem, RunCross } from './api';
-import { aiText, crossFor, itemRelation, runCrossText } from './cross';
+import type { CrossItem, RunCross, Step, StepCross } from './api';
+import { aiText, aiWork, crossFor, itemRelation, runCrossText, stepCrossChip } from './cross';
 
 const ai = (verdict: 'pass' | 'fail' | 'uncertain' | null, confidence: number | null = 0.9) => ({
 	verdict,
@@ -64,5 +64,61 @@ describe('교차 확인 표시', () => {
 			'gemma4:e4b · 조건 3/4개 물음 · 일치 2 · 불일치 1 · 판단 불가 0 · 확인 필요로 바뀐 단계 1 (일치 시에만 확정)'
 		);
 		expect(runCrossText({ ...c, connected: false, error: '모델 없음' })).toContain('하지 못했습니다 — 모델 없음');
+	});
+});
+
+const cross = (status: StepCross['status'], items: CrossItem[], opinions = 0, changed = false): StepCross => ({
+	status,
+	model: 'gemma4:e4b',
+	counts: { agree: 0, disagree: 0, uncertain: 0, skipped: 0, opinions },
+	changed,
+	items
+});
+const step = (key: string, c?: StepCross): Step => ({ key, cross: c }) as unknown as Step;
+const runCross: RunCross = {
+	model: 'gemma4:e4b',
+	connected: true,
+	error: null,
+	onDisagree: 'mark',
+	asked: 4,
+	planned: 4,
+	agree: 1,
+	disagree: 1,
+	uncertain: 0,
+	changed: [],
+	ms: 1000
+};
+
+describe('로컬 AI가 한 일 요약', () => {
+	it('AI 의견만 있는 단계 칩은 "AI 의견 있음"', () => {
+		expect(stepCrossChip(cross('uncertain', [], 1)).text).toBe('AI 의견 있음');
+		expect(stepCrossChip(cross('uncertain', [], 0)).text).toBe('AI 판단 불가');
+		expect(stepCrossChip(cross('agree', [], 1)).text).toBe('교차 확인됨');
+	});
+
+	it('교차 확인을 끈 실행은 enabled false', () => {
+		expect(aiWork([step('Search!2')], null)).toMatchObject({ enabled: false, opinions: [] });
+		expect(aiWork([], undefined).enabled).toBe(false);
+	});
+
+	it('연결 못 한 실행은 connected false + 이유', () => {
+		const w = aiWork([], { ...runCross, connected: false, error: 'Ollama 없음' });
+		expect(w).toMatchObject({ enabled: true, connected: false, error: 'Ollama 없음' });
+	});
+
+	it('단계마다 일치·불일치·확인 필요 의견을 센다', () => {
+		const w = aiWork(
+			[
+				step('Search!2', cross('agree', [item('shadow', 'pass', ai('pass'))])),
+				step('Search!3', cross('disagree', [item('shadow', 'fail', ai('pass'))], 0, true)),
+				step('Search!4', cross('uncertain', [item('review', 'needs-review', ai('fail', 0.7))], 1)),
+				step('Search!5', cross('uncertain', [item('review', 'needs-review', ai('uncertain'))])),
+				step('Search!6')
+			],
+			runCross
+		);
+		expect(w).toMatchObject({ enabled: true, connected: true, agree: 1, disagree: 1, uncertain: 1 });
+		expect(w.changed).toEqual(['Search!3']);
+		expect(w.opinions).toEqual([{ key: 'Search!4', clause: '포커스 이동', text: '실패 0.70', reason: '근거' }]);
 	});
 });

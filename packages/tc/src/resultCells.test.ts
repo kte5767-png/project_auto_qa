@@ -97,6 +97,28 @@ describe('resultCellWrites', () => {
 		]);
 	});
 
+	it('확인 필요 단계에 붙은 로컬 AI 의견 줄은 이유 칸에 그대로 남고, 결과는 Passed + [확인 필요] 그대로', () => {
+		const plan = resultCellWrites(
+			[
+				{
+					resultCell: cell(7),
+					outcome: 'needs-review',
+					reason: 'Marquee 시작 약 1초 (TC 2초)\n[로컬 AI 의견] "2초 후 흐름" 실패로 보임 (신뢰도 0.70) — 바로 움직임',
+					checked: 1
+				}
+			],
+			vocab,
+			'K'
+		);
+		expect(plan.writes.map((w) => [w.cell.address, w.value])).toEqual([
+			['H7', 'Passed'],
+			[
+				'K7',
+				'[확인 필요] Marquee 시작 약 1초 (TC 2초)\n[로컬 AI 의견] "2초 후 흐름" 실패로 보임 (신뢰도 0.70) — 바로 움직임'
+			]
+		]);
+	});
+
 	it('이유 열이 없으면 결과 칸만 쓰고, 확인 필요는 결과 칸에 색으로 표시한다', () => {
 		const plan = resultCellWrites(steps, vocab, null);
 		expect(plan.writes.map((w) => [w.cell.address, w.value, w.highlight])).toEqual([
