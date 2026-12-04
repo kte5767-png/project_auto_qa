@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NavCallout, NavScreen } from './keymap';
+import { withAliasNames } from './keymap';
 import { learnAliases, withLearnedAliases } from './learnAliases';
 
 const c = (no: string, name: string, y: number, keys: NavCallout['keys'] = {}, x = 0): NavCallout => ({
@@ -61,5 +62,15 @@ describe('learnAliases', () => {
 			VKB: ['키보드'],
 			'Suggested Words': [learned[0]?.alias]
 		});
+	});
+});
+
+describe('withAliasNames', () => {
+	it('이름에 대응된 다른 이름을 붙인다 (대소문자·띄어쓰기 차이는 같은 이름, 겹치면 한 번)', () => {
+		expect(withAliasNames(['Suggested  words'], { 'Suggested Words': ['추천 단어'] })).toEqual([
+			'Suggested  words',
+			'추천 단어'
+		]);
+		expect(withAliasNames(['Other'], { 'Suggested Words': ['추천 단어'] })).toEqual(['Other']);
 	});
 });

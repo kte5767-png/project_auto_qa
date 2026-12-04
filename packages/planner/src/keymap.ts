@@ -213,14 +213,19 @@ export function nameScore(a: string, b: string, options: KeyMapOptions = DEFAULT
 	return spacedF1(nameTokens(a, options), nameTokens(b, options));
 }
 
-/** 콜아웃 이름 + 사람이 정한 다른 이름 */
-function namesOf(c: NavCallout, options: KeyMapOptions): string[] {
-	const out = [...c.names];
-	const own = new Set(c.names.map((n) => normalize(n).toLowerCase()));
-	for (const [name, aliases] of Object.entries(options.aliases)) {
-		if (own.has(normalize(name).toLowerCase())) out.push(...aliases);
+/** 이름들 + 그 이름의 다른 이름(aliases: 사람이 정했거나 화면설계서에서 배운 것) */
+export function withAliasNames(names: readonly string[], aliases: Readonly<Record<string, string[]>>): string[] {
+	const out = [...names];
+	const own = new Set(names.map((n) => normalize(n).toLowerCase()));
+	for (const [name, more] of Object.entries(aliases)) {
+		if (own.has(normalize(name).toLowerCase())) for (const m of more) if (!out.includes(m)) out.push(m);
 	}
 	return out;
+}
+
+/** 콜아웃 이름 + 다른 이름 */
+function namesOf(c: NavCallout, options: KeyMapOptions): string[] {
+	return withAliasNames(c.names, options.aliases);
 }
 
 /**

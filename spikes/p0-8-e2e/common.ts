@@ -24,7 +24,8 @@ import {
 	navScreenFromSpec,
 	overrideKeyTexts,
 	resolveAbsentCondition,
-	resolveTextValue
+	resolveTextValue,
+	withAliasNames
 } from '@auto-qa/planner';
 import type {
 	GraphScreen,
@@ -633,7 +634,13 @@ export function checkSpecMove(
 		// 이름으로 가리킨 이동 대상은 누르기 전 요소 자신이 아니다 (그 자리에 남는 것은 "동작 없음").
 		// 4.4 팝업 "Search Option"의 "[▲] "Option" 버튼"은 팝업을 연 4.2 ⑤ "Search Option 메뉴"다 (Search!34)
 		const scope = Object.entries(nameScope).filter(([n]) => n !== fromName);
-		const m = matchByName(name, scope, ([n, e]) => [n, ...(e.names ?? [])], spec.options);
+		// 요소 이름 + 그 이름의 다른 이름 (영문 콜아웃을 TC가 한글로 부름: 다른 화면에서 가리킬 때도 같다)
+		const m = matchByName(
+			name,
+			scope,
+			([n, e]) => withAliasNames([n, ...(e.names ?? [])], spec.options.aliases),
+			spec.options
+		);
 		if (m !== null) want = m.match;
 		else {
 			// 요소 이름이 아니면 화면에 보이는 목록 항목 글자에서 찾는다 ("[►] "Driving" 카테고리에 포커스" → 카테고리 목록의 "Driving 1")
