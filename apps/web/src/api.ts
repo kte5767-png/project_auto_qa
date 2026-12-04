@@ -202,6 +202,58 @@ export interface Settings {
 	aiBudgetMin?: number;
 	/** 검수할 시트 (TC 파일에서 읽은 시트 이름, 하나 이상) */
 	sheets?: string[];
+	/** 앱 프로필: auto = 자동으로 만들고 확인한 뒤 검수 (기본), file = 가진 프로필 파일 */
+	profileMode?: 'auto' | 'file';
+	/** 자동으로 만들 때 쓸 씨앗 프로필 (선택, 비우면 씨앗 없이) */
+	autoSeed?: string;
+	/** 자동으로 만들 때 테스트 데이터 (한 줄에 이름=값, 예: query=inche) */
+	testData?: string;
+	/** 마지막으로 만든 자동 프로필 폴더 (auto-…) */
+	autoId?: string;
+}
+
+// ── 자동 프로필 확인 표 (server/autoRun.ts와 같은 모양) ──
+
+export interface ReviewCallout {
+	no: string;
+	name: string | null;
+	selector: string | null;
+	verified: boolean | null;
+	ambiguous: boolean;
+	reason: string;
+}
+
+export interface ReviewScreen {
+	screen: string;
+	from: string | null;
+	source: string;
+	note: string;
+	path: string[];
+	detect: string | null;
+	callouts: ReviewCallout[];
+	linked: number;
+}
+
+export interface AutoReview {
+	id: string;
+	url: string;
+	noSeed: boolean;
+	profile: string;
+	screens: ReviewScreen[];
+	problems: string[];
+	invalid: string[];
+	aliases: { callout: string; names: string[] }[];
+	testData: Record<string, string>;
+	totals: { screens: number; callouts: number; linked: number; problems: number };
+}
+
+export interface AutoStatus {
+	id: string;
+	/** 이 서버가 지금 만들고 있음 */
+	running: boolean;
+	exitCode: number | null;
+	/** 결과 (만드는 중이거나 실패하면 null) */
+	review: AutoReview | null;
 }
 
 /** TC 엑셀의 시트 하나 (새 검수 "검수할 시트") */
@@ -221,6 +273,8 @@ export interface LiveState {
 	exitCode: number | null;
 	startedAt: string | null;
 	runId: string | null;
+	/** run = TC 검수, auto = 자동 프로필 만들기 */
+	kind?: 'run' | 'auto' | null;
 	/** 중지 버튼으로 멈춤 */
 	stopped: boolean;
 }
@@ -250,6 +304,22 @@ export const api = {
 		fetch('/api/run', { method: 'POST', body: JSON.stringify(s) }).then((r) =>
 			json<{ startedAt: string; runId: string }>(r)
 		),
+	makeProfile: (s: Settings) =>
+		fetch('/api/auto', {
+			method: 'POST',
+			body: JSON.stringify({
+				tc: s.tc,
+				spec: s.spec,
+				url: s.url,
+				sheets: s.sheets ?? [],
+				seed: s.autoSeed ?? '',
+				testData: s.testData ?? '',
+				headed: s.headed,
+				aiAssist: s.aiAssist === true,
+				aiModel: s.aiModel ?? ''
+			})
+		}).then((r) => json<{ startedAt: string; id: string }>(r)),
+	autoStatus: (id: string) => fetch(`/api/autos/${encodeURIComponent(id)}`).then((r) => json<AutoStatus>(r)),
 	stop: () => fetch('/api/stop', { method: 'POST' }).then((r) => json<{ stopped: boolean }>(r)),
 	decide: (id: string, decisions: Record<string, 'pass' | 'fail'>) =>
 		fetch(`/api/runs/${id}/decisions`, { method: 'POST', body: JSON.stringify(decisions) }).then((r) =>
