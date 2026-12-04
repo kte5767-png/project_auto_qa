@@ -1306,18 +1306,18 @@ th {
    ─────────────────────────────────────────────── */
 :root[data-theme='dark'] {
 	color-scheme: dark;
-	--navy: #93a6c9;
+	--navy: #7f90b0;
 	--blue: #5677b5;
 	--light: #18223a;
 	--line: #222c40;
 	--bg: #090d15;
-	--gray: #78839a;
-	--ink: #b4bdcc;
+	--gray: #6c768a;
+	--ink: #9aa3b2;
 	--card: #111725;
 	--wait: #2c3649;
-	--pass: #2b8460;
-	--fail: #b45252;
-	--review: #a9842f;
+	--pass: #2a6e50;
+	--fail: #964343;
+	--review: #8c6e2a;
 	--fill: #1b3363;
 	--shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 	--navy-tone: linear-gradient(120deg, #0b111e 0%, #0d1628 55%, #101c33 100%);
@@ -1329,7 +1329,7 @@ th {
 	background: rgba(9, 13, 21, 0.94);
 }
 :root[data-theme='dark'] .brand {
-	color: #cfd6e2;
+	color: #a3acbb;
 }
 
 /* 남색으로 칠하던 면 → --fill, 그 위 글자는 흰색 */
@@ -1342,7 +1342,7 @@ th {
 :root[data-theme='dark'] .process .p::before {
 	background: var(--fill);
 	border-color: var(--fill);
-	color: #fff;
+	color: #a3acbb;
 }
 :root[data-theme='dark'] .key.dim {
 	background: var(--light);
@@ -1357,7 +1357,7 @@ th {
 :root[data-theme='dark'] .page > .hero h1,
 :root[data-theme='dark'] .page > .hero h1 *,
 :root[data-theme='dark'] .page > .hero b {
-	color: #c3ccdb;
+	color: #a3acbb;
 }
 :root[data-theme='dark'] .page > .hero .sub,
 :root[data-theme='dark'] .page > .hero .muted,
@@ -1366,12 +1366,12 @@ th {
 }
 :root[data-theme='dark'] .page > .hero .btn {
 	border-color: #2c3a58;
-	color: #cfd6e2;
+	color: #a3acbb;
 }
 :root[data-theme='dark'] .page > .hero .btn.primary {
 	background: var(--fill);
 	border-color: var(--fill);
-	color: #e6ecf6;
+	color: #a3acbb;
 }
 
 /* 흰 바탕이던 면 → 카드색 */
@@ -1458,13 +1458,13 @@ th {
 :root[data-theme='dark'] .nav a.on,
 :root[data-theme='dark'] .quick-head,
 :root[data-theme='dark'] .summary .head {
-	color: #e1e7f1;
+	color: #a3acbb;
 }
 :root[data-theme='dark'] .foot {
 	color: #7f8aa0;
 }
 :root[data-theme='dark'] .foot b {
-	color: #b7c2d6;
+	color: #8f99ab;
 }
 :root[data-theme='dark'] .screen {
 	background: #05080e;
@@ -1508,8 +1508,38 @@ th {
 }
 :root[data-theme='dark'] .cells button,
 :root[data-theme='dark'] .icon {
-	color: #c3ccdb;
+	color: #a3acbb;
 }
 :root[data-theme='dark'] .segments span.running {
 	background: var(--fill);
+}
+
+/* 어두운 화면: 흰 글자로 칠하던 곳을 모두 회색으로 (밝은 면은 남기지 않음) */
+:root[data-theme='dark'] .icon,
+:root[data-theme='dark'] .cells button,
+:root[data-theme='dark'] .livebadge,
+:root[data-theme='dark'] .okdot,
+:root[data-theme='dark'] .btn.ok,
+:root[data-theme='dark'] .log .l-step,
+:root[data-theme='dark'] .page > .hero .btn.primary {
+	color: #a3acbb;
+}
+:root[data-theme='dark'] .log {
+	color: #8b94a5;
+}
+:root[data-theme='dark'] .livebadge {
+	background: #6e2f2f;
+}
+:root[data-theme='dark'] .btn.ok {
+	background: var(--pass-fill);
+	border-color: var(--pass-fill);
+}
+:root[data-theme='dark'] .log .l-pass {
+	color: #3f8a68;
+}
+:root[data-theme='dark'] .log .l-fail {
+	color: #a45555;
+}
+:root[data-theme='dark'] .log .l-review {
+	color: #9c7d36;
 }
