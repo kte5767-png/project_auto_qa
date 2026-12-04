@@ -11,3 +11,4 @@ export * from './screenGraph';
 export * from './screenDetect';
 export * from './reveal';
 export * from './layoutSig';
+export * from './learnAliases';
