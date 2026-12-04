@@ -3,7 +3,10 @@ import { api } from '../api';
 import type { Settings, SheetChoice } from '../api';
 import { go } from '../App';
 import { initialSheets, selectedSteps, sheetDetail, toggleSheet } from '../sheets';
+import type { StreamState } from '../live';
 import { Deco, SectionTitle } from '../ui';
+import { acceptedAuto } from '../autoProfile';
+import { AutoProfileStep } from './AutoProfile';
 
 type Check = boolean | null;
 
@@ -75,7 +78,7 @@ function useSheets(tc: string, profile: string, tcOk: Check): { list: SheetChoic
 	return state;
 }
 
-export function NewRun({ running }: { running: boolean }) {
+export function NewRun({ running, stream }: { running: boolean; stream: StreamState }) {
 	const [s, setS] = useState<Settings | null>(null);
 	const [ping, setPing] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -90,6 +93,7 @@ export function NewRun({ running }: { running: boolean }) {
 	const tcOk = useExists(s?.tc ?? '');
 	const specOk = useExists(s?.spec ?? '');
 	const profileOk = useExists(s?.profile ?? '');
+	const seedOk = useExists(s?.autoSeed ?? '');
 	const sheets = useSheets(s?.tc ?? '', profileOk === true ? (s?.profile ?? '') : '', tcOk);
 
 	// 시트 목록을 처음 읽으면 지난번 고른 시트(없으면 진입 경로가 가장 많은 시트)로 채운다
@@ -105,7 +109,10 @@ export function NewRun({ running }: { running: boolean }) {
 	// 시트는 TC 파일에서 읽은 목록에서만 고른다 (파일마다 다름). 읽지 못했거나 하나도 고르지 않으면 시작하지 않는다
 	const sheetsOk = sheets.list !== null && chosen.length > 0;
 	const tcName = tcOk === true ? (s.tc.split(/[\\/]/).pop() ?? '') : '';
-	const ready = tcOk === true && specOk === true && profileOk === true && sheetsOk && !running;
+	const auto = (s.profileMode ?? 'auto') === 'auto';
+	// 자동으로 만들 때는 만든 프로필을 사람이 확인(그 경로를 앱 프로필로 고름)해야 시작한다
+	const profileReady = profileOk === true && (!auto || acceptedAuto(s.profile, s.autoId));
+	const ready = tcOk === true && specOk === true && profileReady && sheetsOk && !running;
 
 	const start = async (): Promise<void> => {
 		setBusy(true);
@@ -135,11 +142,14 @@ export function NewRun({ running }: { running: boolean }) {
 			<Deco />
 			<div className="small muted">홈 › 새 검수</div>
 			<h1>새 검수</h1>
-			<p className="sub">TC 엑셀과 UX 시나리오만 있으면 리모컨 조작부터 판정, TC 기록까지 자동으로 진행합니다.</p>
+			<p className="sub">
+				TC 엑셀, UX 시나리오, 앱 주소만 있으면 앱 프로필을 자동으로 만들고, 리모컨 조작부터 판정, TC 기록까지
+				진행합니다.
+			</p>
 
 			<div className="grid2" style={{ marginTop: 12 }}>
 				<div>
-					<SectionTitle aside={`${[tcOk, specOk, profileOk].filter((x) => x === true).length} / 3`}>
+					<SectionTitle aside={`${[tcOk, specOk].filter((x) => x === true).length} / 2`}>
 						<span className="stepbadge">Step 1</span> 파일
 					</SectionTitle>
 					<div className="files">
@@ -156,13 +166,6 @@ export function NewRun({ running }: { running: boolean }) {
 							value={s.spec}
 							ok={specOk}
 							onChange={(spec) => set({ spec })}
-						/>
-						<FileBox
-							title="앱 프로필"
-							hint="spikes/p0-8-e2e/profile.local.json"
-							value={s.profile}
-							ok={profileOk}
-							onChange={(profile) => set({ profile })}
 						/>
 					</div>
 					<p className="small muted" style={{ marginTop: 8 }}>
@@ -229,7 +232,7 @@ export function NewRun({ running }: { running: boolean }) {
 					</SectionTitle>
 					<div className="card">
 						<div className="small" style={{ fontWeight: 700, color: 'var(--navy)' }}>
-							검수할 웹 TV 앱 URL (비우면 앱 프로필의 주소)
+							검수할 웹 TV 앱 URL {auto ? '(자동 프로필 만들기에 필요)' : '(비우면 앱 프로필의 주소)'}
 						</div>
 						<div className="row" style={{ marginTop: 4 }}>
 							<input
@@ -260,8 +263,27 @@ export function NewRun({ running }: { running: boolean }) {
 						)}
 					</div>
 
+					<SectionTitle aside={profileReady ? '확인됨' : undefined}>
+						<span className="stepbadge">Step 4</span> 앱 프로필
+					</SectionTitle>
+					<AutoProfileStep
+						s={s}
+						set={set}
+						stream={stream}
+						checks={{ tc: tcOk, spec: specOk, seed: (s.autoSeed ?? '').trim() === '' ? null : seedOk }}
+						fileBox={
+							<FileBox
+								title="앱 프로필"
+								hint="spikes/p0-8-e2e/profile.local.json"
+								value={s.profile}
+								ok={profileOk}
+								onChange={(profile) => set({ profile })}
+							/>
+						}
+					/>
+
 					<SectionTitle>
-						<span className="stepbadge">Step 4</span> 실행 환경
+						<span className="stepbadge">Step 5</span> 실행 환경
 					</SectionTitle>
 					<div className="envs">
 						<button
@@ -383,12 +405,20 @@ export function NewRun({ running }: { running: boolean }) {
 								</div>
 							</li>
 							<li>
-								<span className={`okdot ${specOk === true && profileOk === true ? '' : 'no'}`}>
-									{specOk === true && profileOk === true ? '✓' : '!'}
+								<span className={`okdot ${specOk === true && profileReady ? '' : 'no'}`}>
+									{specOk === true && profileReady ? '✓' : '!'}
 								</span>
 								<div>
 									<b>UX 시나리오 · 앱 프로필</b>
-									<div className="small muted">화면 진입·요소 위치 확인용</div>
+									<div className="small muted">
+										{profileReady
+											? auto
+												? '자동으로 만들고 확인한 프로필'
+												: '화면 진입·요소 위치 확인용'
+											: auto
+												? 'Step 4에서 자동 프로필을 만들고 확인하세요'
+												: '앱 프로필 경로를 넣으세요'}
+									</div>
 								</div>
 							</li>
 							<li>
@@ -435,7 +465,9 @@ export function NewRun({ running }: { running: boolean }) {
 									? '이미 실행 중인 검수가 있습니다'
 									: ready
 										? '시작하면 검수 중 화면으로 이동합니다'
-										: '파일 3개를 확인하면 시작할 수 있어요'}
+										: auto && !profileReady
+											? '자동 프로필을 만들고 확인하면 시작할 수 있어요'
+											: '파일과 앱 프로필을 확인하면 시작할 수 있어요'}
 							</div>
 							{error !== null && (
 								<div className="small" style={{ color: 'var(--fail)', marginTop: 8 }}>

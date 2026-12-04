@@ -26,6 +26,7 @@ import type {
 	ScreenGraph
 } from '@auto-qa/planner';
 import { draftCallouts } from './linkReport';
+import { PROFILE_FORMAT } from './profile';
 import type { AppProfile, ScreenDef } from './profile';
 import type { EntryStep } from './scenario';
 
@@ -337,9 +338,45 @@ export function limitPlan(plan: readonly AutoPlanItem[], keep: (screen: string) 
 	return plan.filter((p) => need.has(p.screen));
 }
 
-/** 화면 번호가 장(접두 번호) 안에 드는가: "4" → 4, 4.2, 4.2.1 */
+/** 화면 번호가 장(접두 번호) 안에 드는가: "4" → 4, 4.2, 4.2.1. 쉼표로 여러 장 ("4,7" → 4.x와 7.x, 웹에서 시트 여럿을 고를 때) */
 export const inChapter = (screen: string, prefix: string): boolean =>
-	screen === prefix || screen.startsWith(`${prefix}.`);
+	prefix
+		.split(',')
+		.map((p) => p.trim())
+		.some((p) => p !== '' && (screen === p || screen.startsWith(`${p}.`)));
+
+/**
+ * 프로필 없이 자동 프로필 만들기 (웹 "자동으로 만들기"): 앱 주소와 사람이 준 테스트 데이터만 든 빈 프로필.
+ * 씨앗 없이(noSeedOf)와 같은 모양이라 그대로 --no-seed로 만든다. 대기 시간은 기본값(DEFAULT_TIMING)
+ */
+export function blankProfile(url: string, testData: Readonly<Record<string, string>> = {}): AppProfile {
+	const u = url.trim();
+	if (!/^https?:\/\/\S+$/.test(u)) throw new Error(`앱 주소는 http:// 또는 https://로 시작해야 합니다: ${url}`);
+	return {
+		format: PROFILE_FORMAT,
+		version: 1,
+		name: '자동 프로필',
+		url: u,
+		...(Object.keys(testData).length === 0 ? {} : { testData: { ...testData } }),
+		elements: {},
+		screens: {}
+	};
+}
+
+/** --data 이름=값 (여러 번) → 테스트 데이터. 이름은 글자·숫자·_@.#- 만 (단계별 데이터 "query@4.5#3-1" 포함) */
+export function parseTestData(pairs: readonly string[]): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const pair of pairs) {
+		const at = pair.indexOf('=');
+		const name = at < 0 ? '' : pair.slice(0, at).trim();
+		if (!/^[\w@.#-]+$/.test(name)) throw new Error(`테스트 데이터는 이름=값 꼴이어야 합니다: ${pair}`);
+		out[name] = pair.slice(at + 1);
+	}
+	return out;
+}
+
+/** 자동 프로필 결과 폴더 이름 (웹이 정해 넘긴다): auto-로 시작하고 경로 글자가 없는 것만 */
+export const isAutoRunId = (id: string): boolean => /^auto-[\w-]+$/.test(id);
 
 /** 화면 표시 후보: 그 화면 콜아웃의 자동 선택자(하나로 좁혀지고 안정적인 것), 다음으로 화면 대부분을 덮는 포커스 묶음 */
 export function detectCandidates(

@@ -53,7 +53,7 @@ export function App() {
 				<span className="who">로컬 PC · 로컬 LLM만 사용</span>
 			</header>
 			{route.page === 'home' && <Dashboard live={live} />}
-			{route.page === 'new' && <NewRun running={running} />}
+			{route.page === 'new' && <NewRun running={running} stream={stream} />}
 			{route.page === 'live' && <LiveRun stream={stream} />}
 			{route.page === 'result' && <Result id={route.id} step={route.step} />}
 			{route.page === 'history' && <History />}
