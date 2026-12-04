@@ -7,7 +7,7 @@
  * - 결과 적용은 @auto-qa/judge applyCross (onDisagree: mark = 표시만, review = 불일치면 확인 필요).
  * - 시간 예산(budgetMs)을 넘기면 남은 조건은 묻지 않는다 (못 물음으로 표시). Ollama가 없으면 모두 못 물음.
  */
-import { applyCross, DEFAULT_CROSS_OPTIONS } from '@auto-qa/judge';
+import { aiOpinionLines, applyCross, DEFAULT_CROSS_OPTIONS, stripCrossLines } from '@auto-qa/judge';
 import type { CrossItem, CrossOptions, StepCross, Verdict } from '@auto-qa/judge';
 import type { LlmClient } from '@auto-qa/llm';
 import { DEFAULT_REVIEW_OPTIONS, pickItems, review } from './ai-review';
@@ -50,11 +50,12 @@ export interface CrossRunSummary {
 }
 
 /**
- * 물을 순서: 코드가 판정한 조건(교차 확인)을 먼저, 그다음 코드가 정하지 못한 조건(AI 의견). 같은 묶음 안에서는 단계 순서.
- * 시간 예산 안에서 "일치 시 확정"에 필요한 것부터 묻기 위해서다
+ * 물을 순서: 코드가 정하지 못한 조건(AI 의견, 확인 필요 단계)을 먼저, 그다음 코드가 판정한 조건(교차 확인).
+ * 같은 묶음 안에서는 단계 순서. 사람이 직접 봐야 하는 확인 필요 단계에 AI 의견이 시간 예산 안에 꼭 붙게 하기 위해서다
+ * (확인 필요 조건은 수가 적다 — Search 시트 기준 몇 개)
  */
 export function orderItems(items: readonly ReviewItem[]): ReviewItem[] {
-	return [...items.filter((i) => i.mode === 'shadow'), ...items.filter((i) => i.mode === 'review')];
+	return [...items.filter((i) => i.mode === 'review'), ...items.filter((i) => i.mode === 'shadow')];
 }
 
 /** 단계 판정 결과와 물은 결과를 합쳐 단계마다 교차 확인을 적용한다 (순수 함수) */
@@ -149,18 +150,10 @@ export function stepsUnder<T extends CrossStep>(steps: readonly T[], options: Cr
 	return steps.map((s) => {
 		if (s.cross === undefined) return s;
 		const before = s.cross.codeStatus;
-		const explanation = s.cross.changed ? codeExplanation(s.explanation) : s.explanation;
+		const explanation = stripCrossLines(s.explanation);
 		const r = applyCross({ status: before, explanation }, s.cross.model, s.cross.items, options);
 		return { ...s, status: r.status, explanation: r.explanation, cross: r.cross };
 	});
-}
-
-/** 'review'로 내린 단계 설명에서 교차 확인 줄을 떼어 코드 설명만 남긴다 */
-function codeExplanation(text: string): string {
-	return text
-		.split('\n')
-		.filter((l) => !l.startsWith('[교차 확인 불일치]'))
-		.join('\n');
 }
 
 export function crossRunText(s: CrossRunSummary): string {
@@ -171,4 +164,44 @@ export function crossRunText(s: CrossRunSummary): string {
 		(s.changed.length > 0 ? ` · 확인 필요로 바뀐 단계 ${s.changed.join(', ')}` : '') +
 		` (${Math.round(s.ms / 1000)}초)`
 	);
+}
+
+/**
+ * report.md에 붙일 "로컬 AI 교차 확인" 절 (순수 함수): 실행 전체 한 줄 + 확인 필요 조건에 붙은 AI 의견 목록 +
+ * 코드와 AI가 다르게 본 조건 목록. 판정은 코드가 했고 AI 의견은 참고용임을 함께 적는다
+ */
+export function crossReportText(summary: CrossRunSummary, steps: readonly CrossStep[]): string {
+	const lines = ['', '## 로컬 AI 교차 확인', '', `- ${crossRunText(summary)}`];
+	if (!summary.connected) {
+		lines.push('- 로컬 AI에 묻지 못해 판정은 코드대로입니다', '');
+		return lines.join('\n');
+	}
+	const opinions: string[] = [];
+	const disagree: string[] = [];
+	for (const s of steps) {
+		if (s.cross === undefined) continue;
+		for (const l of aiOpinionLines(s.cross.items)) opinions.push(`- ${s.key} ${l}`);
+		for (const i of s.cross.items) {
+			if (i.mode !== 'shadow' || i.ai === null || i.ai.verdict === null || i.ai.verdict === 'uncertain') continue;
+			if (i.code !== 'pass' && i.code !== 'fail') continue;
+			if (i.ai.confidence !== null && i.ai.confidence < DEFAULT_CROSS_OPTIONS.minConfidence) continue;
+			if (i.ai.verdict !== i.code)
+				disagree.push(
+					`- ${s.key} "${i.clause}" — 코드 ${i.code === 'pass' ? '통과' : '실패'}, 로컬 AI ${i.ai.verdict === 'pass' ? '통과' : '실패'}${i.ai.reason === '' ? '' : ` (${i.ai.reason})`}`
+				);
+		}
+	}
+	lines.push(
+		'- 판정은 코드가 했습니다. AI 의견은 참고용이며, 확인 필요 단계는 AI가 통과로 봐도 확인 필요로 남깁니다',
+		'',
+		`### 확인 필요 조건에 대한 AI 의견 (${opinions.length})`,
+		'',
+		...(opinions.length > 0 ? opinions : ['- 없음']),
+		'',
+		`### 코드와 AI가 다르게 본 조건 (${disagree.length})`,
+		'',
+		...(disagree.length > 0 ? disagree : ['- 없음']),
+		''
+	);
+	return lines.join('\n');
 }
