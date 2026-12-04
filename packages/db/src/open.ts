@@ -22,6 +22,11 @@ export interface OpenOptions {
 
 export const DEFAULT_OPEN_OPTIONS = { connectTimeoutMs: 3000 };
 
+/** 처음 쓰는 PC에는 데이터 폴더의 상위(.data)가 없다 — PGlite는 마지막 폴더만 만든다 */
+export async function prepareDataDir(dir: string): Promise<void> {
+	await mkdir(dirname(dir), { recursive: true });
+}
+
 async function client(config: DbConfig, options: OpenOptions): Promise<SqlClient> {
 	if (config.kind === 'postgres') {
 		const pool = new pg.Pool({
@@ -39,8 +44,7 @@ async function client(config: DbConfig, options: OpenOptions): Promise<SqlClient
 			: isAbsolute(config.dir)
 				? config.dir
 				: resolve(options.root ?? '.', config.dir);
-	// 처음 쓰는 PC에는 데이터 폴더의 상위(.data)가 없다 — PGlite는 마지막 폴더만 만든다
-	if (dir !== undefined) await mkdir(dirname(dir), { recursive: true });
+	if (dir !== undefined) await prepareDataDir(dir);
 	const db = dir === undefined ? new PGlite() : new PGlite(dir);
 	await db.waitReady;
 	return pgliteClient(db);

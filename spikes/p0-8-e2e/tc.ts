@@ -3460,14 +3460,16 @@ async function autoMain(
 			const spec = menuSpecName(
 				found.items,
 				[...specNavs.values()].map((n) => ({
-					screen: n.screenId,
+					screen: n.screenId ?? '',
 					title: n.title == null ? '' : splitTitle(n.title).base,
 					texts: n.callouts.flatMap((c) => [...c.names, ...c.texts, ...Object.values(c.keys)])
 				}))
 			);
 			if (spec !== null) {
 				found.def = { ...found.def, names: [...(found.def.names ?? []), spec.name] };
-				console.log(`메뉴 이름 배움: "${spec.name}" (화면설계서 ${spec.screen}이 메뉴 항목 ${spec.items.length}개를 언급)`);
+				console.log(
+					`메뉴 이름 배움: "${spec.name}" (화면설계서 ${spec.screen}이 메뉴 항목 ${spec.items.length}개를 언급)`
+				);
 			}
 			auto.elements = { ...auto.elements, [found.name]: found.def };
 			entryFor = (_m, i) => discoveredEntry(found, i);

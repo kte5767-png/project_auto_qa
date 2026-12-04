@@ -119,7 +119,11 @@ describe('discoveredEntry', () => {
 describe('menuSpecName — 찾은 메뉴가 화면설계서의 어느 장인가', () => {
 	// 합성 화면설계서 (회사 자료 아님)
 	const chapters = [
-		{ screen: '0.2', title: 'Side Nav', texts: ['펼침 상태', '[▲] Start 버튼 포커스', '[OK] Find 페이지로 전환', 'Library 탭'] },
+		{
+			screen: '0.2',
+			title: 'Side Nav',
+			texts: ['펼침 상태', '[▲] Start 버튼 포커스', '[OK] Find 페이지로 전환', 'Library 탭']
+		},
 		{ screen: '3.1', title: 'Library 목록', texts: ['Library 카드', '[◀] Side Nav 확장'] },
 		{ screen: '5.1', title: 'Options', texts: ['Options 탭', 'Profile 사진'] }
 	];
