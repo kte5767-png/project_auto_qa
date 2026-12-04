@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KEY_LABEL, STATUS_LABEL, api, counts, duration, finalStatus, labelOf, runMs, when } from '../api';
 import type { Run, Step, StepHistoryEntry, StepStatus } from '../api';
 import { go } from '../App';
@@ -16,10 +16,12 @@ function verdictText(v: Step['results'][number]['verdict']): string {
 	return '-';
 }
 
-export function Result({ id }: { id: string | null }) {
+export function Result({ id, step: wanted = null }: { id: string | null; step?: string | null }) {
 	const [run, setRun] = useState<Run | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [sel, setSel] = useState<string | null>(null);
+	/** 단계를 골라 열었으면(검수 중 화면에서 누른 단계) 단계 상세로 내려간다 */
+	const detail = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
 		const load = async (): Promise<void> => {
@@ -35,13 +37,17 @@ export function Result({ id }: { id: string | null }) {
 			const r = await api.run(target);
 			setRun(r);
 			const first =
+				r.steps.find((s) => s.key === wanted) ??
 				r.steps.find((s) => s.status === 'fail') ??
 				r.steps.find((s) => s.status === 'needs-review') ??
 				r.steps[0];
 			setSel(first?.key ?? null);
 		};
 		load().catch((e: unknown) => setError(String(e)));
-	}, [id]);
+	}, [id, wanted]);
+	useEffect(() => {
+		if (run !== null && wanted !== null) detail.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+	}, [run, wanted]);
 
 	if (error !== null)
 		return (
@@ -235,6 +241,7 @@ export function Result({ id }: { id: string | null }) {
 				</div>
 			</div>
 
+			<div ref={detail} />
 			{step !== undefined && (
 				<>
 					<SectionTitle

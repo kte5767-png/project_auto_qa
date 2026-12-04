@@ -1,9 +1,33 @@
 # 인수인계 (다음 작업자용)
 
 이 저장소는 여러 AI가 번갈아 작업합니다. 작업을 시작하기 전에 이 파일을 읽고, 끝낼 때 맨 아래 "작업 기록"에 한 줄을 남기고 이 파일을 고쳐 주세요.
-기준 시각: 2026-12-03 13:10 KST · main (PR #36~#50 머지됨, #34 닫음) + 브랜치 `claude/project-thread-z0yvfy`(엔진 버그: 재진입 뒤 개수 조건 재판정) · 작성: Claude
+기준 시각: 2026-12-04 KST · main 02e70ed (PR #53~#55 머지, 시연 8093 배포) + 브랜치 `feat/auto-profile-no-seed`(main 합침) · 작성: Claude
 
 ## 0. 먼저 읽을 것 — 지금 상태 한눈에 (다음 작업자용 요약)
+
+### ★ 2026-12-04 최신 상태 — 자동 프로필(씨앗 없이) 이어받는 작업자는 여기부터
+
+사용자 지시(12-04): "자동프로필은 인수인계해서 다른 AI가 만든다". 이전 작업자는 여기서 멈추고 시연 영상만 맡음.
+
+- **main = 02e70ed** (PR #53 Search 정확도, #54 웹 UI 단계 클릭, #55 키 동작 문장에서 다른 이름 배우기 `packages/planner/src/learnAliases.ts`). 시연 폴더(8093)에 배포됨.
+- **시연 8093은 자동 프로필로 돈다**: `web-settings.json`의 profile = `spikes/p0-8-e2e/auto-profile.local.json`(db 폴더 `out/auto-2026-12-04T05-30-53`에서 복사), spec = `spikes/p0-8-e2e/ux/Figma_basics-auto-qa-20261126T161335.json`. 되돌리기용 백업 `out/web-settings.before-auto-20261204.json`, 이전 `profile.local.json`은 그대로 둠.
+- **마지막 측정 (946556c, 자동 프로필, 로컬 AI 끔)**: Search 18/23 · 틀린 Pass 0 · 틀린 TC 16/16 · Settings 7/16 틀린 0.
+  - Fail 24(Back to Top ▲가 주간 인기 도시[0]로 감, TC는 추천 검색어[0] — 실제 앱·TC 차이로 확정), 확인 필요 10·31(Marquee 앱 약 1초 vs TC 2초, 사용자: 확인 필요로 둠), 34(사용자 TV 확인 대기), 미실행 7(4.1.1 진입 못 함, 가상 키보드).
+  - 배운 다른 이름: `등록된 콘텐츠 수 표기 영역 = 드롭다운`, `Recommended Keywords = 추천 검색어`. 아직 못 잇는 이름: Search!9#6 "검색 옵션", 58#2 "Recommend keyword", 58#3 "Back".
+- **자동 프로필은 아직 씨앗 프로필(`Downloads\profile-d.local.json`)에 기댐**: 앱 URL·대기 시간, GNB 메뉴 진입 틀, 공통 요소 3개, 4.3·4.4 진입. Search 7개 화면 중 3개가 씨앗을 씀.
+
+**다음 작업자 할 일 (순서대로)**
+
+1. **웹 UI에서 "자동 프로필 만들기 → 사용자 확인 → 검수"** — 사용자 지적(12-04): 웹 UI는 앱 프로필 칸이 필수인데 일반 사용자는 프로필을 만들 수 없음. 지금 웹 `startRun`(`apps/web/server/api.ts`)은 `tc.ts --profile …`만 부르고 `--auto`가 없음. 앱 URL·TC·화면설계서만 받아 `--auto`로 프로필을 만들고, 만든 화면·진입 경로·요소 연결 표를 보여 준 뒤 검수로 넘기는 흐름. 프로필 = "앱 지도"(화면·표시 조건·진입 경로·콜아웃→요소·다른 이름·테스트 데이터·대기 시간)이고 정확도를 높이는 메모가 아니라 실행에 필요한 것이라고 사용자에게 설명함.
+2. **씨앗 줄이기**: 지표 = "씨앗·주어진 프로필을 쓴 화면 수"(Search 3/7) → 0. 씨앗에서 빼야 할 것: URL·대기 시간(입력으로 받기), GNB 메뉴 틀, 공통 요소 3개, 4.3·4.4 진입.
+3. **씨앗 없는 브랜치 이어서**: `feat/auto-profile-no-seed`(이번에 main 02e70ed를 합침, `pnpm check` 통과 109파일·848테스트). 3차 측정 상태: Search 5개 화면 진입, 10/23, 틀린 TC 14/16, 틀린 Fail 38·45(4.5 진입 문제, `preferDataEntry`로 안 고쳐짐). 측정 `QA_NO_SEED=1 bash tools/generality.sh 4 7`(db 폴더, 약 22분). **main 머지·8093 배포 금지 — 사용자가 "잘 나온다"고 할 때만.**
+
+**알려진 문제**
+
+- Settings 30·31 가끔 흔들림: 입력 뒤 비동기 결과 전에 스냅숏을 찍던 것을 입력 대기·재시도로 고쳤으나 측정에서 재시도가 한 번도 안 일어나 증명 안 됨.
+- 4.2 진입 뒤 가상 키보드가 열린 채로 남음.
+- 집계: 판정 못 한 조건(null)은 단계 Pass를 막지 않음 → 판정 못 한 조건이 있는 Pass는 의심할 것(Search!24가 이 때문에 한때 잘못 Pass였음).
+- 결정로그 갱신 필요(사용자가 claude.ai 프로젝트로 옮김): learnAliases, 시연 자동 프로필 전환, Marquee 확인 필요 유지, Search!24 Fail 확정.
 
 - **방향 전환 (사용자 승인 2026-12-03 14:55 KST, 결정 초안 D-056 `/mnt/project-files/결정로그-초안/2026-12-03-씨앗없는자동프로필.md`)**:
   Search 점수 올리기는 멈춤(PR #53은 열어 둠). 새 목표 = **씨앗 프로필 없이** 자동 프로필만으로 처음 보는 프로젝트가 끝까지 돌게 하고
@@ -238,6 +262,18 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 - 기다림: 없음. (로그인 안 된 상태가 필요한 TC를 어떻게 할지는 필요해지면 사용자에게 물을 것.)
 
 ## 7. 작업 기록 (최신이 위)
+
+- 2026-12-04 Claude: 사용자 지시로 자동 프로필 작업을 다른 AI에 넘김. main 02e70ed를 `feat/auto-profile-no-seed`에 합치고(tc.ts 스냅숏·import, generality.sh, 이 파일 충돌 해결, `pnpm check` 통과) 0번 맨 위에 12-04 상태·다음 할 일을 적음.
+
+- 2026-12-04 Claude: 시연 웹 UI는 고정 프로필(profile.local.json)로 돌아 측정(자동 프로필)과 결과가 달랐음(시연 Pass 14). 사용자 결정: 연결을 고친 뒤 시연도 자동 프로필로. 자동 프로필은 TC의 "추천 검색어"를 영문 콜아웃 "Recommended Keywords"에 잇지 못해 Search!24 ▲ 등 key 조건 8개가 판정 없음(→ 단계 Pass로 셈, 측정 19/23이 부풀려짐). 고침: `learnAliases`(planner) — 화면설계서 키 동작 문장이 이름으로 못 찾은 대상을 키 방향 콜아웃으로 붙여 둔 것(estimate)을 모아, 같은 이름이 2문장 이상 같은 콜아웃을 가리키면(다른 쪽보다 많으면) 그 콜아웃의 다른 이름으로 배워 자동 프로필 aliases에 넣음. Search!24 ▲는 앱 소스상 맨 아래 섹션으로 보냄 → Fail이 맞음(11/27 사용자 판단과 같음). Marquee는 사용자 결정으로 확인 필요 유지(앱이 Enact 기본 marqueeDelay 1초).
+
+- 2026-12-03 Claude: c943f5c 측정 — Search 19/23(Search!24 Back to Top Pass), 틀린 Pass·Fail 0, 틀린 TC 16/16. Search!10·31 Marquee 시작 1.0·0.8초(TC 2초, 허용 오차 0.5초 밖 → 확인 필요, 허용 오차는 사용자 결정). Settings!30·31 틀린 Fail은 자동 프로필이 7.3.3·7.3.4를 글자 입력+확인 직후, 결과·"결과 없음" 안내가 뜨기 전에 찍은 것(바탕 7.3.1과 입력란 값만 다름) → 7.3.x 화면 표시가 backBtn으로 정해짐. 고침: 글자 입력으로 끝나는 진입은 바탕 화면과 값만 다르면 바뀔 때까지 기다리고(readyTimeoutMs) 안 되면 다시 들어감(reachRetries). 화면을 움직여 다시 찾은 콜아웃은 연결 채점도 그 화면으로(연결 표의 Back to Top '못 고름' 해소).
+
+- 2026-12-04 Claude: 2차 측정(1dc1555) Search 18/23·Settings 7/16, 틀린 Pass/Fail 모두 0, 틀린 TC 16/16. Search!10 Marquee가 흔들림(앱은 약 1초에 시작, TC 2초 — 한 시점만 재서 실행마다 달라짐) → 시작 시각을 계속 재어 찾고 허용 오차(`timing.motionStartToleranceMs`, 기본 0.5초)로 비교(`marquee.ts`). Search!24(4.2 ⑥ Back to Top): 사용자 지적 — 버튼은 페이지 아래 화면 밖(y 1146 > 1080)에 처음부터 DOM에 있어 "새로 나타남"(DOM에 없던 것)에서 빠졌다. "새로 나타남"을 "처음 화면에 보이지 않던 것"으로 바꿈(`@auto-qa/planner` reveal.ts). 11-27 "24는 Fail"은 이 버그 때문에 잘못 내린 결론일 수 있음.
+
+- 2026-12-03 Claude: VKB 판정 PC 측정(b4f25ba): Search 18/23 — Search!3 새로 Pass, Search!9 틀린 Fail(“포커스 시 호출되지 않고”: 메뉴 진입 직후 입력란이 이미 입력 상태라 키보드가 닫힌 4.2 상태가 아님). 고침: OK 전 상태가 조건과 다르면 만들지 못한 것으로 보고 확인 불가(null). 근본은 4.2(VKB 닫힘) 진입이 키보드를 닫지 않는 것 — 다음 과제. Settings 30·31 틀린 Fail은 씨앗 없는 3차와 같은 흔들림(7.3.x detect가 backBtn으로 잡힘, 늦게 오는 목록) — 이번 수정과 무관, 재현성 과제.
+
+- 2026-12-03 Claude: 사용자 지시(22:03 KST, 곧 시연) — Search 완성 먼저, 가상 키보드 단계는 모두 Pass가 나와야 함. VKB 호출 조건을 "TV에서만"으로 넘기지 않고 판정: webOS는 입력란이 DOM 포커스를 받아 글자 입력 상태가 되면 VKB를 띄우므로 그 상태(`textFieldScript('read').editable`)로 본다(`keyboard.ts`): 진입 시 호출 → 지금 상태, OK 누를 경우 호출 → OK 뒤 상태, "포커스 시 호출되지 않고 OK 눌러야" → 전·후 둘 다, 재생 후 Back으로 돌아온 경우 → 확인 불가. "VKB 정책을 따름"(참조) → 입력란이 플랫폼 VKB를 쓰는 입력 상태면 Pass(정책 문서 내용은 보지 않음). Search!7(4.1.1 VKB 자동 완성)은 플랫폼 키보드가 그리는 목록이라 브라우저에서 판정 불가(TV 필요).
 
 - 2026-12-03 15:58 KST 사용자 요청으로 일시 중지(다른 업무). PC: 4차 측정(ee5ddee) 중단 — Search는 끝남(10/23, 틀린 Fail 38·45 그대로 → `preferDataEntry`로는 안 고쳐짐, 4.5 진입·②③ items 차이 확인 필요), Settings·틀린 TC는 못 돌림. Ollama 끔, DB 컨테이너 auto-qa-postgres-1 stop(삭제 안 함, 다시 켜기: `docker start auto-qa-postgres-1` 또는 `pnpm db:up`). 다음: 4차 auto-report로 4.5 진입이 바뀌었는지 확인 → 38·45, 그다음 4.3·4.7 진입.
 

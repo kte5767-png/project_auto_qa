@@ -4,32 +4,24 @@ import { History } from './pages/History';
 import { LiveRun } from './pages/LiveRun';
 import { NewRun } from './pages/NewRun';
 import { Result } from './pages/Result';
+import { parseRoute } from './route';
+import type { Route } from './route';
 import { useLiveStream } from './useLiveStream';
 
-export type Route =
-	{ page: 'home' } | { page: 'new' } | { page: 'live' } | { page: 'result'; id: string | null } | { page: 'history' };
-
-function parse(hash: string): Route {
-	const [, page, id] = hash.replace(/^#/, '').split('/');
-	if (page === 'new') return { page: 'new' };
-	if (page === 'live') return { page: 'live' };
-	if (page === 'result') return { page: 'result', id: id ?? null };
-	if (page === 'history') return { page: 'history' };
-	return { page: 'home' };
-}
+export type { Route };
 
 export function go(path: string): void {
 	window.location.hash = path;
 }
 
 export function App() {
-	const [route, setRoute] = useState<Route>(() => parse(window.location.hash));
+	const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
 	// 진행·로그·실시간 화면은 서버가 바뀌는 즉시 밀어 준다 (SSE)
 	const stream = useLiveStream();
 	const live = stream.live;
 
 	useEffect(() => {
-		const on = (): void => setRoute(parse(window.location.hash));
+		const on = (): void => setRoute(parseRoute(window.location.hash));
 		window.addEventListener('hashchange', on);
 		return () => window.removeEventListener('hashchange', on);
 	}, []);
@@ -63,7 +55,7 @@ export function App() {
 			{route.page === 'home' && <Dashboard live={live} />}
 			{route.page === 'new' && <NewRun running={running} />}
 			{route.page === 'live' && <LiveRun stream={stream} />}
-			{route.page === 'result' && <Result id={route.id} />}
+			{route.page === 'result' && <Result id={route.id} step={route.step} />}
 			{route.page === 'history' && <History />}
 			<footer className="foot">
 				<span>

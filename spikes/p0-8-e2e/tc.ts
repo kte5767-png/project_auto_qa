@@ -94,6 +94,8 @@ import {
 	revealKey,
 	revealedLink,
 	splitTitle,
+	learnAliases,
+	withLearnedAliases,
 	withCalloutNames
 } from '@auto-qa/planner';
 import type {
@@ -139,6 +141,8 @@ import {
 	viewOptions
 } from './common';
 import { consequenceVerdict } from './consequence';
+import { marqueeVerdict, startedMoving } from './marquee';
+import { isKeyboardReference, judgeKeyboard, keyboardPlan } from './keyboard';
 import { reachWithRetry } from './reachRetry';
 import { parseSheetList, selectSteps } from './selectSteps';
 import type { TcKeyTexts, Trail } from './common';
@@ -195,6 +199,7 @@ import {
 	matchSections,
 	sameView,
 	noSeedOf,
+	endsWithTyping,
 	seedOf,
 	screenNamesFrom,
 	seedQuery,
@@ -300,6 +305,19 @@ interface Grading {
 function regrade(rows: LinkRow[], job: LinkJob, link: AppCalloutLink, g: Grading): void {
 	const [row] = gradeScreen(job.screen, { screenId: job.screen, callouts: [link] }, g.snap, null, g.probes);
 	const at = rows.findIndex((r) => r.screen === job.screen && r.no === job.no);
+	if (row !== undefined && at >= 0) rows[at] = row;
+}
+
+/** 처음 채점 뒤 바뀐 콜아웃(같은 이름 빌림·화면을 움직여 찾음) 한 줄을 그 연결을 고른 화면으로 다시 채점한다 */
+function regradeRow(
+	rows: LinkRow[],
+	screen: string,
+	link: AppCalloutLink,
+	snap: DomSnapshot,
+	probes: SnapshotProbe[]
+): void {
+	const [row] = gradeScreen(screen, { screenId: screen, callouts: [link] }, snap, null, probes);
+	const at = rows.findIndex((r) => r.screen === screen && r.no === link.no);
 	if (row !== undefined && at >= 0) rows[at] = row;
 }
 
@@ -1085,43 +1103,51 @@ async function checkMotion(
 			break;
 		}
 	}
-	const { motionWaitMs, motionMarginMs, motionGapMs } = ctx.timing;
+	const { motionWaitMs, motionMarginMs, motionGapMs, motionPollMs, motionStartToleranceMs } = ctx.timing;
 	const waitMs = typeof check.value === 'number' ? check.value * 1000 : motionWaitMs;
-	// 기다리기 전(포커스 직후) 한 번 더: "N초 뒤 시작"인데 이미 움직이는지
-	await sleep(Math.min(motionGapMs, waitMs / 2));
-	const early = await sample();
-	// 포커스 직후에는 Marquee 묶음이 새로 그려져 넘치는 요소 수가 바뀐다(움직임 아님). 같은 요소들이 실제로 움직였는지
-	// 조금 뒤 한 번 더 재어 본다 (N초 전, 요소 수가 같을 때만)
-	await sleep(Math.min(motionGapMs / 2, Math.max(0, waitMs / 2 - motionGapMs / 2)));
-	const early2 = await sample();
-	const earlyAt = (Date.now() - started) / 1000;
-	const startedEarly = early.positions.length === early2.positions.length && compareMotion(early, early2) === 'moved';
-	await sleep(Math.max(0, started + waitMs + motionMarginMs - Date.now()));
-	const a = await sample();
-	await sleep(motionGapMs);
-	const b = await sample();
-	if (!b.focused) return res(clause, check, 'needs-review', '기다리는 동안 포커스가 사라짐');
-	const moved = compareMotion(first, a) === 'moved' || compareMotion(a, b) === 'moved';
 	const sec = `${(waitMs / 1000).toFixed(waitMs % 1000 === 0 ? 0 : 1)}초`;
-	const where = `${focusText(await runner.session.observe())}, 넘치는 글자 ${b.overflowing}개`;
 	if (still) {
+		await sleep(Math.max(0, started + waitMs + motionMarginMs - Date.now()));
+		const a = await sample();
+		await sleep(motionGapMs);
+		const b = await sample();
+		if (!b.focused) return res(clause, check, 'needs-review', '기다리는 동안 포커스가 사라짐');
+		const moved = compareMotion(first, a) === 'moved' || compareMotion(a, b) === 'moved';
+		const where = `${focusText(await runner.session.observe())}, 넘치는 글자 ${b.overflowing}개`;
 		return moved
 			? res(clause, check, 'fail', `Marquee가 없어야 하는데 넘치는 글자가 움직임 (${where})`)
 			: res(clause, check, 'pass', `포커스 ${sec} 넘게 넘치는 글자가 움직이지 않음 (${where})`);
 	}
-	if (!moved)
-		return res(clause, check, 'fail', `포커스 ${sec} 뒤에도 넘치는 글자가 움직이지 않음 — Marquee 없음 (${where})`);
-	if (typeof check.value === 'number' && startedEarly) {
-		return res(
-			clause,
-			check,
-			'needs-review',
-			fresh
-				? `포커스 약 ${earlyAt.toFixed(1)}초 안에 이미 움직임 — TC는 ${sec} 뒤 시작, 사람 확인 (${where})`
-				: `포커스가 언제 들어왔는지 몰라(옆 항목으로 갔다 올 수 없음) ${sec} 뒤 시작인지 정하지 못함 (${where})`
-		);
+	// 포커스부터 짧은 간격으로 계속 재어 실제로 움직이기 시작한 시각을 찾는다 (한 시점만 보면 실행마다 결과가 흔들림, marquee.ts).
+	// 시작은 그 뒤에도 같은 방향으로 계속 움직일 때만 (포커스 효과로 한 번 자리가 바뀐 것은 빼고)
+	const deadline = started + waitMs + motionMarginMs;
+	const samples: { at: number; s: MotionSample }[] = [{ at: started, s: first }];
+	let startMs: number | null = null;
+	while (Date.now() < deadline && startMs === null) {
+		await sleep(motionPollMs);
+		samples.push({ at: Date.now(), s: await sample() });
+		const [a, b, c] = samples.slice(-3);
+		if (a !== undefined && b !== undefined && c !== undefined && startedMoving(a.s, b.s, c.s))
+			startMs = b.at - started;
 	}
-	return res(clause, check, 'pass', `포커스 ${sec} 뒤 넘치는 글자가 움직임 (${where})`);
+	let movedAtEnd = startMs !== null;
+	let last = samples[samples.length - 1]?.s ?? first;
+	if (startMs === null) {
+		await sleep(Math.max(0, deadline - Date.now()));
+		const a = await sample();
+		await sleep(motionGapMs);
+		last = await sample();
+		movedAtEnd = compareMotion(first, a) === 'moved' || compareMotion(a, last) === 'moved';
+	}
+	if (!last.focused) return res(clause, check, 'needs-review', '기다리는 동안 포커스가 사라짐');
+	const where = `${focusText(await runner.session.observe())}, 넘치는 글자 ${last.overflowing}개`;
+	const r = marqueeVerdict(
+		{ startMs, movedAtEnd, fresh },
+		typeof check.value === 'number' ? check.value : null,
+		motionStartToleranceMs,
+		where
+	);
+	return res(clause, check, r.verdict, r.explanation);
 }
 
 /**
@@ -1860,7 +1886,13 @@ function subsetSubject(text: string, names: readonly string[], options: KeyMapOp
 	return names.some((n) => nameScore(subject, n, options) >= options.minNameScore) ? null : subject;
 }
 
-type OkCheck = { clause: Clause; check: Check; after: 'transition' | 'no-action' | 'presence' | 'focus' };
+type OkCheck = {
+	clause: Clause;
+	check: Check;
+	after: 'transition' | 'no-action' | 'presence' | 'focus' | 'keyboard';
+	/** after = 'keyboard': OK 뒤 입력 상태여야 하는가 (keyboard.ts) */
+	wantEditable?: boolean;
+};
 
 /**
  * "화면 최상단 Default 포커스 항목"의 기대 요소 (planner defaultFocusTarget). 화면설계서 Default Focus → 맨 위 목록의 첫 항목.
@@ -1996,6 +2028,12 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 
 	const clauses = splitClauses(s.expected ?? '');
 	const results: CheckResult[] = [];
+	// 지금(진입한 그대로) 입력란 상태 — 키보드(VKB) 조건에 한 번만 읽는다 (keyboard.ts)
+	let fieldMemo: TextFieldState | null = null;
+	const fieldNow = async (): Promise<TextFieldState> => {
+		fieldMemo ??= await runner.session.driver.evaluate<TextFieldState>(textFieldScript('read'));
+		return fieldMemo;
+	};
 	const keyChecks: { clause: Clause; check: Check }[] = [];
 	const okChecks: OkCheck[] = [];
 	const motionChecks: { clause: Clause; check: Check }[] = [];
@@ -2015,6 +2053,26 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 		// "선택 시 … 이동"(화면 전환), "OK … VKB 호출"(키보드)처럼 결과를 따로 보는 조건이 있으면 조작 → 결과는 그쪽으로 본다
 		const covered = clause.checks.some((k) => k.kind === 'transition' || k.kind === 'keyboard');
 		for (const check of clause.checks) {
+			// "기능/동작 방식은 VKB 정책을 따름": 정책 문서는 보지 않고, 입력란이 플랫폼 키보드(VKB)를 쓰는 입력 상태인지 본다
+			if (check.kind === 'reference' && isKeyboardReference(clause.text)) {
+				const now = await fieldNow();
+				results.push(
+					now.editable
+						? res(
+								clause,
+								check,
+								'pass',
+								`${judgeKeyboard(now, true, '지금').explanation} — 앱이 자체 글자판이 아니라 플랫폼 VKB를 쓰는 입력란 (VKB 정책 문서 내용은 보지 않음)`
+							)
+						: res(
+								clause,
+								check,
+								null,
+								'입력란이 입력 상태가 아니어서 VKB를 확인하지 못함 (VKB 정책 문서 참조)'
+							)
+				);
+				continue;
+			}
 			if (check.method === 'none') {
 				results.push(res(clause, check, null, check.reason));
 				continue;
@@ -2137,9 +2195,48 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 						);
 					break;
 				}
-				case 'keyboard':
-					results.push(res(clause, check, null, '가상 키보드(VKB)는 TV에서만 확인 (브라우저에는 없음)'));
+				case 'keyboard': {
+					// VKB 호출 = 입력란이 글자 입력 상태 (webOS는 이때 VKB를 띄움, keyboard.ts)
+					const plan = keyboardPlan(clause.text, onSelect);
+					if (plan.when === 'unreachable') {
+						results.push(res(clause, check, null, plan.reason));
+						break;
+					}
+					const now = await fieldNow();
+					if (plan.when === 'now') {
+						const r = judgeKeyboard(now, plan.want, '지금(진입한 상태)');
+						results.push(res(clause, check, r.verdict, r.explanation));
+						break;
+					}
+					// OK 전 조건: "포커스 시 호출되지 않고"는 지금 판정, 이미 입력 상태라 "포커스 상태로 OK"를 만들 수 없으면 확인 불가
+					if (plan.before !== null) {
+						// 이미 입력 상태면 "포커스만 한 상태"를 만들지 못한 것 (진입이 키보드를 연 채로 끝남) — 앱 탓인지 진입 탓인지
+						// 가릴 수 없어 Fail로 정하지 않는다
+						if (now.editable !== plan.before) {
+							results.push(
+								res(
+									clause,
+									check,
+									null,
+									`OK 전 상태를 만들지 못함: ${judgeKeyboard(now, plan.before, '진입한 상태').explanation.split(' →')[0]} — 키보드가 닫힌 채 포커스만 한 상태가 아님`
+								)
+							);
+							break;
+						}
+					} else if (plan.want && now.editable) {
+						results.push(
+							res(
+								clause,
+								check,
+								null,
+								'이미 입력 상태(VKB 호출됨)라 "포커스 상태에서 OK"를 이 단계에서 만들지 않음'
+							)
+						);
+						break;
+					}
+					okChecks.push({ clause, check, after: 'keyboard', wantEditable: plan.want });
 					break;
+				}
 				case 'remote':
 					results.push(
 						res(
@@ -2380,7 +2477,14 @@ async function runStepChecks(runner: Runner, c: TcCase, s: TcStep, outDir: strin
 				return (b?.visible ?? 0) === 0 || (a?.hasFocus === true && b?.hasFocus !== true) || arrived.has(sc);
 			};
 			const changedTo = Object.keys(ctx.profile.screens).filter((sc) => sc !== screen && newlyShown(sc));
-			for (const { clause, check, after: kind } of okChecks) {
+			let fieldAfter: TextFieldState | null = null;
+			for (const { clause, check, after: kind, wantEditable } of okChecks) {
+				if (kind === 'keyboard') {
+					fieldAfter ??= await runner.session.driver.evaluate<TextFieldState>(textFieldScript('read'));
+					const r = judgeKeyboard(fieldAfter, wantEditable ?? true, 'OK 후');
+					results.push(res(clause, check, r.verdict, r.explanation));
+					continue;
+				}
 				if (kind === 'no-action') {
 					const same = focusText(before) === focusText(after) && changedTo.length === 0;
 					results.push(
@@ -3155,17 +3259,18 @@ async function revealCallout(
 	driver: Driver,
 	call: NavCallout,
 	before: DomSnapshot,
-	maxKeys: number
-): Promise<AppCalloutLink | null> {
+	maxKeys: number,
+	probes: SnapshotProbe[] = []
+): Promise<{ link: AppCalloutLink; snap: DomSnapshot } | null> {
 	const focused = before.nodes.find((n) => n.focused);
 	if (focused === undefined || call.rect === null) return null;
 	const key = revealKey(focused.rect, call.rect);
 	let last: string | null = null;
 	for (let i = 0; i < maxKeys; i++) {
 		const { obs } = await runner.session.press(key, false);
-		const after = await takeDomSnapshot(driver, {});
+		const after = await takeDomSnapshot(driver, { probes });
 		const found = revealedLink(call, before, after);
-		if (found !== null) return found;
+		if (found !== null) return { link: found, snap: after };
 		// 포커스가 더 안 움직이면 멈춘다. 이름(focusText)이 아니라 실제 요소·위치로 본다 — 아직 잇지 않은 목록에서는
 		// 항목마다 이름이 같아(예: "검색 결과 목록") 움직였는데도 멈춘 것으로 보였다
 		const f = obs.focus;
@@ -3187,10 +3292,14 @@ async function autoMain(
 	registry: ElementRegistry,
 	specNavs: ReadonlyMap<string, NavScreen>,
 	specFiles: readonly string[],
-	options: KeyMapOptions,
+	given: KeyMapOptions,
 	tcLimits: ReadonlyMap<string, number> = new Map(),
 	cases: readonly TcCase[] = []
 ): Promise<void> {
+	// 씨앗의 손 별칭(aliases)은 쓰지 않는다. 화면설계서 키 동작 문장이 콜아웃을 부른 다른 이름(영문 콜아웃의 한글 이름 등)을
+	// 배워 이동 지도·연결에 쓰고 자동 프로필에도 넣는다 — TC 문장이 같은 이름으로 부른다
+	const learned = learnAliases([...specNavs.values()], { ...given, aliases: {} });
+	const options: KeyMapOptions = { ...given, aliases: withLearnedAliases({}, learned) };
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 	const out = join(resolve(cwd, values.out), `auto-${stamp}`);
 	await mkdir(join(out, 'snapshots'), { recursive: true });
@@ -3487,10 +3596,36 @@ async function autoMain(
 				continue;
 			}
 			const probes = truthProbes(registry, screen);
-			const snap = await takeDomSnapshot(driver, {
-				probes: [...probes, ...truthDetectProbe(truthDetect(screen))],
-				...(focusables === undefined ? {} : { focusables })
-			});
+			const shoot = (): Promise<DomSnapshot> =>
+				takeDomSnapshot(driver, {
+					probes: [...probes, ...truthDetectProbe(truthDetect(screen))],
+					...(focusables === undefined ? {} : { focusables })
+				});
+			let snap = await shoot();
+			// 글자를 넣어 들어간 화면이 바탕 화면과 입력란 값만 다르면 앱이 아직 반응하지 않은 것(서버 응답이 늦거나 실패):
+			// 그대로 찍으면 결과·"결과 없음" 안내가 없는 화면을 이 화면으로 알고 화면 표시·연결을 정한다.
+			// 바뀔 때까지 기다리고(timing.readyTimeoutMs), 안 바뀌면 처음부터 다시 들어간다(timing.reachRetries)
+			const typedFrom = itemFrom ?? from ?? null;
+			const typedBase = typedFrom === null ? undefined : snaps.get(typedFrom);
+			if (typedBase !== undefined && endsWithTyping((auto.screens[screen] as ScreenDef).entry)) {
+				const unchanged = (): boolean => sameView(typedBase, snap, true);
+				for (let n = 0; unchanged() && n <= ctx.timing.reachRetries; n++) {
+					if (n > 0) {
+						console.log(
+							`    [주의] 글자를 넣어도 ${typedFrom} 화면 그대로 → 처음부터 다시 들어감 (${n}/${ctx.timing.reachRetries})`
+						);
+						if ((await runner.open(screen, [], true)) !== null) break;
+						snap = await shoot();
+					}
+					const end = Date.now() + ctx.timing.readyTimeoutMs;
+					while (unchanged() && Date.now() < end) {
+						await sleep(ctx.timing.pollMs);
+						snap = await shoot();
+					}
+				}
+				// 끝내 같으면 그대로 둔다 (글자 수 상한 화면처럼 입력란 값만 바뀌는 화면도 있음)
+				if (unchanged()) note += ` (주의: 글자를 넣어도 바탕 화면 ${typedFrom}과 입력란 값만 다름)`;
+			}
 			if (snap.errors.length > 0) console.log(`    [주의] ${snap.errors.join(' / ')}`);
 			const fromSnap = from === undefined ? undefined : snaps.get(from);
 			if (fromSnap !== undefined && sameView(fromSnap, snap)) {
@@ -3594,6 +3729,7 @@ async function autoMain(
 				const borrowed = call === undefined ? null : borrowSameName(call, c, knownNames, snap);
 				if (borrowed === null) continue;
 				link.callouts[k] = borrowed;
+				regradeRow(rows, screen, borrowed, snap, probes);
 				revealed.push(
 					`- ${screen} ${calloutMark(c.no)}: \`${borrowed.selector?.selector ?? ''}\` (${borrowed.reason})`
 				);
@@ -3618,11 +3754,14 @@ async function autoMain(
 					base = await takeDomSnapshot(driver, focusables === undefined ? {} : { focusables });
 					console.log(`    ${calloutMark(c.no)} 이 콜아웃의 테스트 데이터로 다시 들어가 찾음`);
 				}
-				const found = await revealCallout(runner, driver, call, base, ctx.timing.maxRevealKeys);
+				const shown = await revealCallout(runner, driver, call, base, ctx.timing.maxRevealKeys, probes);
 				runner.useData(screen, null);
 				const mark = `${screen} ${calloutMark(c.no)}`;
-				if (found !== null) {
+				const found = shown?.link ?? null;
+				if (shown !== null && found !== null) {
 					link.callouts[k] = found;
+					// 연결 채점도 움직인 뒤 화면(고른 요소가 보이는 화면)으로 다시 한다
+					regradeRow(rows, screen, found, shown.snap, probes);
 					revealed.push(`- ${mark}: \`${found.selector?.selector ?? ''}\` (${found.reason})`);
 					console.log(`    ${calloutMark(c.no)} 화면을 움직여 찾음 → ${found.selector?.selector ?? '-'}`);
 				} else {
@@ -3644,6 +3783,8 @@ async function autoMain(
 			const sharedDrop = dropSharedLinks(link);
 			if (sharedDrop.dropped.length > 0) {
 				link.callouts = sharedDrop.link.callouts;
+				for (const c of link.callouts)
+					if (sharedDrop.dropped.includes(c.no)) regradeRow(rows, screen, c, snap, probes);
 				const marks = sharedDrop.dropped.map(calloutMark).join(' ');
 				shared.push(`- ${screen} ${marks}: 같은 요소에 이어져 고르지 않음`);
 				console.log(`    ${marks}: 다른 콜아웃과 같은 요소에 이어져 고르지 않음`);
@@ -3791,6 +3932,8 @@ async function autoMain(
 			`- ${screen}: ${choice === null ? '고르지 못함' : `\`${choice.selector}\` (${choice.reason})`}${settled.note === '' ? '' : ` → ${settled.note}`}${settled.detect === choice?.selector ? '' : ` (\`${settled.detect}\`)`}`
 		);
 	}
+	if (learned.length > 0) auto.aliases = withLearnedAliases(auto.aliases ?? {}, learned);
+	const aliasRows = learned.map((l) => `- ${l.callout} = "${l.alias}" (근거: ${l.from.join(', ')})`);
 	const invalid = validateProfile(auto);
 	const summary = summarize(rows);
 	// ① 화면 진입: 이 장 화면설계서 화면(콜아웃 있는 것)마다 들어갔는가, 정답 화면 표시가 보였는가
@@ -3829,6 +3972,7 @@ async function autoMain(
 		...(errors.length === 0 ? [] : ['', '## 못 들어간 화면', '', ...errors.map((e) => `- ${e}`)]),
 		...(revealed.length === 0 ? [] : ['', '## 화면을 움직여 다시 찾은 콜아웃', '', ...revealed]),
 		...(shared.length === 0 ? [] : ['', '## 다른 콜아웃과 같은 요소라 고르지 않은 콜아웃', '', ...shared]),
+		...(aliasRows.length === 0 ? [] : ['', '## 화면설계서 키 동작 문장에서 배운 다른 이름', '', ...aliasRows]),
 		...(assisted === null
 			? []
 			: ['', `## 로컬 AI 연결 보조 (${values['ai-model']}, ${ASSIST_PROMPT_VERSION})`, '', ...assisted.notes]),

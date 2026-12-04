@@ -76,18 +76,27 @@ export const DEFAULT_AUTO_OPTIONS: AutoOptions = {
  */
 export const PENDING_DETECT = ':not(*)';
 
-/** 화면이 그대로인가: 보이는 요소의 모양·글자·위치가 모두 같다 (포커스 위치는 보지 않는다) */
-export function sameView(a: DomSnapshot, b: DomSnapshot): boolean {
+/**
+ * 화면이 그대로인가: 보이는 요소의 모양·글자·위치가 모두 같다 (포커스 위치는 보지 않는다).
+ * ignoreValues: 입력란 값은 보지 않는다 — 글자를 넣어 들어간 화면이 바탕 화면과 이것만 다르면 앱이 아직 반응하지 않은 것
+ */
+export function sameView(a: DomSnapshot, b: DomSnapshot, ignoreValues = false): boolean {
 	const view = (s: DomSnapshot): string =>
 		s.nodes
 			.filter((n) => n.rect.width > 0 && n.rect.height > 0)
 			.map(
 				(n) =>
-					`${n.tag}.${n.classes.join('.')}|${n.ownText}|${n.value ?? ''}|${Object.values(n.rect).join(',')}`
+					`${n.tag}.${n.classes.join('.')}|${n.ownText}|${ignoreValues ? '' : (n.value ?? '')}|${Object.values(n.rect).join(',')}`
 			)
 			.join('\n');
 	return view(a) === view(b);
 }
+
+/** 진입 경로의 마지막 단계가 글자 입력인가 (그 화면은 앱이 글자에 반응해 그린 결과여야 한다) */
+export const endsWithTyping = (entry: readonly EntryStep[]): boolean => {
+	const last = entry[entry.length - 1];
+	return last !== undefined && 'type' in last;
+};
 
 /**
  * 씨앗: 화면설계서 밖에서 정해야 하는 것만 남긴다. 콜아웃에 대응된 공통 요소(사람이 손으로 이은 것)와

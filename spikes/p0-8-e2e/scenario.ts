@@ -110,6 +110,13 @@ export interface Timing {
 	/** Marquee: 위치를 두 번 재는 간격 (ms) */
 	motionGapMs: number;
 	/** Marquee: 넘치는 글자가 있는 항목을 찾아 목록 안에서 옆으로 가 볼 항목 수 상한 */
+	/** Marquee 시작 시각을 찾을 때 재는 간격 (ms) */
+	motionPollMs: number;
+	/**
+	 * Marquee 시작 시각 허용 오차 (ms): TC "N초 뒤"보다 이만큼 넘게 일찍 움직이면 확인 필요. 프로젝트마다 정하는 판정 기준이다
+	 * (사람 눈으로 본 QA와 맞출지는 사용자가 정함)
+	 */
+	motionStartToleranceMs: number;
 	motionMaxItems: number;
 }
 
@@ -132,6 +139,8 @@ export const DEFAULT_TIMING: Timing = {
 	motionWaitMs: 2000,
 	motionMarginMs: 800,
 	motionGapMs: 700,
+	motionPollMs: 100,
+	motionStartToleranceMs: 500,
 	motionMaxItems: 8
 };
 
