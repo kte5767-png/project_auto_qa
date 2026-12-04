@@ -1306,13 +1306,13 @@ th {
    ─────────────────────────────────────────────── */
 :root[data-theme='dark'] {
 	color-scheme: dark;
-	--navy: #a9bce0;
+	--navy: #93a6c9;
 	--blue: #5677b5;
 	--light: #18223a;
 	--line: #222c40;
 	--bg: #090d15;
-	--gray: #8590a6;
-	--ink: #cfd6e2;
+	--gray: #78839a;
+	--ink: #b4bdcc;
 	--card: #111725;
 	--wait: #2c3649;
 	--pass: #2b8460;
@@ -1357,7 +1357,7 @@ th {
 :root[data-theme='dark'] .page > .hero h1,
 :root[data-theme='dark'] .page > .hero h1 *,
 :root[data-theme='dark'] .page > .hero b {
-	color: #dbe2ee;
+	color: #c3ccdb;
 }
 :root[data-theme='dark'] .page > .hero .sub,
 :root[data-theme='dark'] .page > .hero .muted,
@@ -1477,4 +1477,39 @@ th {
 }
 :root[data-theme='dark'] .log .l-review {
 	color: #bf9a45;
+}
+
+/* 어두운 화면: 판정 색으로 꽉 채운 면(단계 칸·막대·아이콘·범례)은 훨씬 어두운 채움색 */
+:root[data-theme='dark'] {
+	--pass-fill: #1b4a37;
+	--fail-fill: #5c2b2b;
+	--review-fill: #5a471c;
+	--notrun-fill: #262e3d;
+}
+:root[data-theme='dark'] .c-pass,
+:root[data-theme='dark'] .seg-pass,
+:root[data-theme='dark'] .segments span.c-pass {
+	background: var(--pass-fill);
+}
+:root[data-theme='dark'] .c-fail,
+:root[data-theme='dark'] .seg-fail,
+:root[data-theme='dark'] .segments span.c-fail {
+	background: var(--fail-fill);
+}
+:root[data-theme='dark'] .c-needs-review,
+:root[data-theme='dark'] .seg-needs-review,
+:root[data-theme='dark'] .segments span.c-needs-review {
+	background: var(--review-fill);
+}
+:root[data-theme='dark'] .c-not-run,
+:root[data-theme='dark'] .seg-not-run,
+:root[data-theme='dark'] .segments span.c-not-run {
+	background: var(--notrun-fill);
+}
+:root[data-theme='dark'] .cells button,
+:root[data-theme='dark'] .icon {
+	color: #c3ccdb;
+}
+:root[data-theme='dark'] .segments span.running {
+	background: var(--fill);
 }
