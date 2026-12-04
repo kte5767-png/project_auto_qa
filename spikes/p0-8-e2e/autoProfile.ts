@@ -1,5 +1,5 @@
 /**
- * 자동 프로필 (D-043 ③④ "손 매핑 없이"): 사람이 정한 씨앗(앱 주소·첫 화면까지 가는 길·공통 요소·되돌리기·테스트 데이터)만 두고,
+ * 자동 프로필 (D-043 ③④ "손 매핑 없이"): 사람이 정한 시드(앱 주소·첫 화면까지 가는 길·공통 요소·되돌리기·테스트 데이터)만 두고,
  * 나머지 화면의 진입 경로는 화면 이동 지도에서, 콜아웃 선택자는 자동 연결에서, 화면 표시(detect)는 화면끼리 비교해서 만든다.
  * `tc.ts --auto`가 첫 화면부터 이동 지도를 따라 들어가며 채운다. 여기 함수는 순수 함수다.
  * 만든 프로필은 초안이다 (사람이 승인, D-024). 회사 앱 선택자가 들어가므로 out/ 아래 *.local.json으로만 둔다
@@ -100,7 +100,7 @@ export const endsWithTyping = (entry: readonly EntryStep[]): boolean => {
 };
 
 /**
- * 씨앗: 화면설계서 밖에서 정해야 하는 것만 남긴다. 콜아웃에 대응된 공통 요소(사람이 손으로 이은 것)와
+ * 시드: 화면설계서 밖에서 정해야 하는 것만 남긴다. 콜아웃에 대응된 공통 요소(사람이 손으로 이은 것)와
  * 이름 대응(aliases), 화면 정의는 뺀다
  */
 export function seedOf(profile: AppProfile): AppProfile {
@@ -113,7 +113,7 @@ export function seedOf(profile: AppProfile): AppProfile {
 }
 
 /**
- * 씨앗 없이 (결정로그 초안 2026-12-03-씨앗없는자동프로필): 사람이 고른 것은 하나도 쓰지 않는다 — 선택자·진입 경로·되돌리기 규칙·
+ * 시드 없이 (결정로그 초안 2026-12-03-시드없는자동프로필): 사람이 고른 것은 하나도 쓰지 않는다 — 선택자·진입 경로·되돌리기 규칙·
  * 로딩 표시·포커스 선택자·이름 대응 모두 뺀다. 남기는 것은 앱 주소, 수치 설정(timing), 테스트 데이터(앱 데이터를 알아야 하는 입력값,
  * 예: 결과가 나오는 검색어 — TC처럼 사람이 주는 시험 입력이지 화면 연결이 아님)뿐이다
  */
@@ -130,7 +130,7 @@ export function noSeedOf(profile: AppProfile): AppProfile {
 	};
 }
 
-/** 검색어: testData에 있으면 그것, 없으면 씨앗 진입 경로에서 확인까지 보낸 글자 (그대로 쓴 값만) */
+/** 검색어: testData에 있으면 그것, 없으면 시드 진입 경로에서 확인까지 보낸 글자 (그대로 쓴 값만) */
 export function seedQuery(profile: AppProfile, options: AutoOptions = DEFAULT_AUTO_OPTIONS): string | null {
 	const given = profile.testData?.[options.queryKey];
 	if (given !== undefined) return given;
@@ -232,11 +232,11 @@ export function inputCallout(link: AppScreenLink, snapshot: DomSnapshot): string
 export interface AutoPlanItem {
 	screen: string;
 	from: string | null;
-	/** 씨앗 진입 (auto면 앞 화면을 읽은 뒤 edgeEntry로 만든다) */
+	/** 시드 진입 (auto면 앞 화면을 읽은 뒤 edgeEntry로 만든다) */
 	entry: EntryStep[];
 	/**
 	 * auto: 이동 지도로 만든 진입, seed: 사람이 준 진입 (첫 화면, 또는 이동 지도로 못 가는 화면),
-	 * menu: TC "메뉴 -> 항목 선택"과 씨앗 메뉴 경로로 만든 진입, tab: 메뉴 화면에서 자기 콜아웃 ①로 (menuEntry.ts),
+	 * menu: TC "메뉴 -> 항목 선택"과 시드 메뉴 경로로 만든 진입, tab: 메뉴 화면에서 자기 콜아웃 ①로 (menuEntry.ts),
 	 * section: 메뉴 화면에서 ▼로 내려가 목업 배치가 맞는 섹션까지 (matchSections),
 	 * state: 참고로만 가리켜지는 "있을 경우" 상태 화면, 앞 화면에서 시험 데이터를 한 번 넣고 돌아옴 (stateEntry.ts)
 	 */
@@ -246,15 +246,15 @@ export interface AutoPlanItem {
 }
 
 /**
- * 진입 계획: 씨앗 프로필의 첫 화면(from 없음)에서 이동 지도를 따라 넓이 우선으로. 이동 지도로 못 가는 프로필 화면은
- * 앞 화면이 계획에 있으면 프로필의 진입을 쓴다 (몇 개가 씨앗인지 리포트에 센다)
+ * 진입 계획: 시드 프로필의 첫 화면(from 없음)에서 이동 지도를 따라 넓이 우선으로. 이동 지도로 못 가는 프로필 화면은
+ * 앞 화면이 계획에 있으면 프로필의 진입을 쓴다 (몇 개가 시드인지 리포트에 센다)
  */
 export function planAutoEntries(graph: ScreenGraph, profile: AppProfile): AutoPlanItem[] {
 	const plan: AutoPlanItem[] = [];
 	const planned = new Set<string>();
 	for (const [id, def] of Object.entries(profile.screens)) {
 		if (def.from !== undefined) continue;
-		plan.push({ screen: id, from: null, entry: def.entry, source: 'seed', edge: null, note: '첫 화면 (씨앗)' });
+		plan.push({ screen: id, from: null, entry: def.entry, source: 'seed', edge: null, note: '첫 화면 (시드)' });
 		planned.add(id);
 	}
 	extendPlan(graph, plan, planned, 0);
@@ -348,7 +348,7 @@ export const inChapter = (screen: string, prefix: string): boolean =>
 
 /**
  * 프로필 없이 자동 프로필 만들기 (웹 "자동으로 만들기"): 앱 주소와 사람이 준 테스트 데이터만 든 빈 프로필.
- * 씨앗 없이(noSeedOf)와 같은 모양이라 그대로 --no-seed로 만든다. 대기 시간은 기본값(DEFAULT_TIMING)
+ * 시드 없이(noSeedOf)와 같은 모양이라 그대로 --no-seed로 만든다. 대기 시간은 기본값(DEFAULT_TIMING)
  */
 export function blankProfile(url: string, testData: Readonly<Record<string, string>> = {}): AppProfile {
 	const u = url.trim();
@@ -416,7 +416,7 @@ export function chooseDetects(
 }
 
 /**
- * 고른 표시를 화면 정의에 넣을 값으로. 첫 화면은 씨앗 표시를 그대로 둔다(처음 화면을 알아보는 값).
+ * 고른 표시를 화면 정의에 넣을 값으로. 첫 화면은 시드 표시를 그대로 둔다(처음 화면을 알아보는 값).
  * 앞 화면과 구별되는 요소가 없으면 같은 패널의 상태 변형으로 보고 앞 화면 표시를 함께 쓴다
  * (예: 키보드가 열린 화면과 닫힌 화면 — 같은 표시여야 이미 떠 있는 패널을 이어 쓴다). 못 고르면 주어진 프로필 표시
  */
@@ -427,16 +427,16 @@ export function settleDetect(
 		from: string | null;
 		fromDetect: string | null;
 		given: string | null;
-		/** 씨앗 없이: 첫 화면도 씨앗 표시가 없으므로(탐색 중 표시뿐) 화면끼리 비교해 고른 표시를 쓴다 */
+		/** 시드 없이: 첫 화면도 시드 표시가 없으므로(탐색 중 표시뿐) 화면끼리 비교해 고른 표시를 쓴다 */
 		noSeed?: boolean;
 	}
 ): { detect: string; note: string } {
 	if (at.from === null) {
 		if (at.noSeed !== true || at.current !== PENDING_DETECT)
-			return { detect: at.current, note: '첫 화면은 씨앗 표시를 씀' };
+			return { detect: at.current, note: '첫 화면은 시드 표시를 씀' };
 		return choice === null
 			? { detect: at.current, note: '고르지 못함' }
-			: { detect: choice.selector, note: '첫 화면 (씨앗 없음): 화면끼리 비교해 고른 표시' };
+			: { detect: choice.selector, note: '첫 화면 (시드 없음): 화면끼리 비교해 고른 표시' };
 	}
 	if (choice !== null && at.fromDetect !== null && choice.sharedWith.includes(at.from))
 		return { detect: at.fromDetect, note: `앞 화면 ${at.from}과 구별되지 않아 앞 화면 표시를 함께 씀` };

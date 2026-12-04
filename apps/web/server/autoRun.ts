@@ -13,7 +13,7 @@ export interface AutoRequest {
 	url: string;
 	/** 검수할 시트 (TC 파일에서 읽은 이름). 이 시트들이 가리키는 화면설계서 장만 만든다 */
 	sheets: string[];
-	/** 씨앗 프로필 (선택, 고급). 비우면 씨앗 없이 — 앱 주소·테스트 데이터만 쓴다 */
+	/** 시드 프로필 (선택, 고급). 비우면 시드 없이 — 앱 주소·테스트 데이터만 쓴다 */
 	seed?: string;
 	/** 테스트 데이터 "이름=값" 줄 (선택). 앱 데이터를 알아야 하는 시험 입력, 예: query=inche */
 	testData?: string;
@@ -55,7 +55,7 @@ export function testDataArgs(text: string | undefined): string[] {
 }
 
 /**
- * tc.ts --auto 인자 (tc 파일·화면설계서·씨앗은 이미 절대 경로). 씨앗이 없으면 --profile 없이 --url로 (씨앗 없이)
+ * tc.ts --auto 인자 (tc 파일·화면설계서·시드는 이미 절대 경로). 시드가 없으면 --profile 없이 --url로 (시드 없이)
  */
 export function autoArgs(
 	req: AutoRequest,
@@ -153,7 +153,7 @@ export interface ReviewScreen {
 	screen: string;
 	/** 앞 화면 (없으면 앱 첫 화면에서) */
 	from: string | null;
-	/** 진입 방법: 이동 지도 / 메뉴 / 탭 / 섹션 / 씨앗 */
+	/** 진입 방법: 이동 지도 / 메뉴 / 탭 / 섹션 / 시드 */
 	source: string;
 	note: string;
 	/** 진입 경로를 사람이 읽을 글로 (예: "▼ (#3까지)", "#2로 이동", "글자 입력 @data:query + 확인") */
@@ -210,7 +210,7 @@ const SOURCE: Record<string, string> = {
 	menu: '메뉴',
 	tab: '탭',
 	section: '섹션',
-	seed: '씨앗'
+	seed: '시드'
 };
 
 /** 화면 표시를 정하지 못한 자리 (tc.ts autoProfile PENDING_DETECT) */

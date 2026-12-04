@@ -79,7 +79,7 @@ export interface RunRequest {
 	sheets?: string[];
 	/** 앱 프로필: auto = 앱 주소·TC·화면설계서로 자동으로 만들고 확인한 뒤 검수 (기본), file = 가진 프로필 파일 */
 	profileMode?: 'auto' | 'file';
-	/** 자동으로 만들 때 쓸 씨앗 프로필 (선택, 비우면 씨앗 없이) */
+	/** 자동으로 만들 때 쓸 시드 프로필 (선택, 비우면 시드 없이) */
 	autoSeed?: string;
 	/** 자동으로 만들 때 테스트 데이터 (한 줄에 이름=값) */
 	testData?: string;
@@ -533,7 +533,7 @@ export function autoQaApi(): Plugin {
 						return;
 					}
 					if (req.method === 'POST' && parts[0] === 'auto') {
-						// 자동 프로필 만들기: 앱 주소·TC·화면설계서(+선택 씨앗)로 tc.ts --auto
+						// 자동 프로필 만들기: 앱 주소·TC·화면설계서(+선택 시드)로 tc.ts --auto
 						if (live !== null && live.exitCode === null) {
 							send(res, 409, { error: '이미 실행 중인 검수나 프로필 만들기가 있습니다' });
 							return;
@@ -546,7 +546,7 @@ export function autoQaApi(): Plugin {
 						const missing = [
 							[tcPath, 'TC 파일'],
 							[specPath, '화면설계서'],
-							...(seedPath === null ? [] : [[seedPath, '씨앗 프로필']])
+							...(seedPath === null ? [] : [[seedPath, '시드 프로필']])
 						].find(([p]) => !existsSync(p ?? ''));
 						if (missing !== undefined) {
 							send(res, 400, { error: `${missing[1]}이(가) 없습니다: ${missing[0]}` });

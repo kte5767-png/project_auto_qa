@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { menuEntry, menuItemById, seedMenu, sheetMenuTargets, tabTarget, tcMenuTargets } from './menuEntry';
 import type { AppProfile } from './profile';
 
-/** 합성 씨앗 (회사 자료 아님): 사이드 메뉴 → "Search" 항목 → OK로 들어가는 앱 */
+/** 합성 시드 (회사 자료 아님): 사이드 메뉴 → "Search" 항목 → OK로 들어가는 앱 */
 const SEED = {
 	elements: {
 		'Side Menu': { selector: '.menu-item', names: ['사이드 메뉴', 'SNB'] },
@@ -54,7 +54,7 @@ describe('tcMenuTargets', () => {
 });
 
 describe('menuEntry', () => {
-	it('씨앗 첫 화면 진입에서 메뉴 항목만 TC 글자 항목으로 바꾸고, 화면 고유 단계(waitFor #1)는 뺀다', () => {
+	it('시드 첫 화면 진입에서 메뉴 항목만 TC 글자 항목으로 바꾸고, 화면 고유 단계(waitFor #1)는 뺀다', () => {
 		const r = menuEntry(SEED, 'snb', 'Preferences');
 		expect(r?.element).toEqual(['Side Menu: Preferences', { selector: '.menu-item', textIncludes: 'Preferences' }]);
 		expect(r?.entry).toEqual([
@@ -64,7 +64,7 @@ describe('menuEntry', () => {
 			{ press: 'OK' }
 		]);
 	});
-	it('메뉴 이름이 씨앗 요소와 맞지 않으면 null', () => {
+	it('메뉴 이름이 시드 요소와 맞지 않으면 null', () => {
 		expect(menuEntry(SEED, 'GNB', 'Preferences')).toBeNull();
 	});
 });
@@ -197,7 +197,7 @@ describe('메뉴 문장 고르기·시트 이름', () => {
 			['SNB', 'Bag', 'TC Bag!4 "SNB -> “Bag” 버튼 선택 시"']
 		]);
 	});
-	it('씨앗 첫 화면 진입이 쓰는 메뉴', () => {
+	it('시드 첫 화면 진입이 쓰는 메뉴', () => {
 		expect(seedMenu(SEED)).toBe('Side Menu');
 	});
 	it('시트마다 장에서 가장 앞 번호 화면을 시트 이름 항목으로', () => {

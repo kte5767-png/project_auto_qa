@@ -14,7 +14,7 @@ export function makeBlocker(
 	if (checks.spec !== true) return 'Step 1에서 UX 시나리오(화면설계서)를 넣어 주세요';
 	if ((s.sheets ?? []).length === 0) return 'Step 2에서 검수할 시트를 하나 이상 고르세요';
 	if (!/^https?:\/\/\S+$/.test(s.url.trim())) return 'Step 3에서 앱 주소(http://…)를 넣어 주세요';
-	if (checks.seed === false) return '씨앗 프로필 경로가 없습니다 (비우면 씨앗 없이 만듭니다)';
+	if (checks.seed === false) return '시드 프로필 경로가 없습니다 (비우면 시드 없이 만듭니다)';
 	return null;
 }
 
@@ -50,7 +50,7 @@ export function reviewSummary(r: AutoReview): string {
 		`화면 ${t.screens}개`,
 		`콜아웃 연결 ${t.linked}/${t.callouts}`,
 		t.problems === 0 ? '못 들어간 화면 없음' : `확인할 문제 ${t.problems}개`,
-		r.noSeed ? '씨앗 없이' : '씨앗 프로필 사용'
+		r.noSeed ? '시드 없이' : '시드 프로필 사용'
 	];
 	return parts.join(' · ');
 }

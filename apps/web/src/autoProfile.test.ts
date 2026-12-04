@@ -19,7 +19,7 @@ describe('자동 프로필 만들기 조건 (makeBlocker)', () => {
 	const ok = { tc: true, spec: true, seed: null, busy: false };
 	const s = { url: 'http://localhost:8091/', sheets: ['Search'] };
 
-	it('파일·시트·주소가 다 있으면 만들 수 있다 (씨앗은 비워도 됨)', () => {
+	it('파일·시트·주소가 다 있으면 만들 수 있다 (시드는 비워도 됨)', () => {
 		expect(makeBlocker(s, ok)).toBeNull();
 	});
 
@@ -29,7 +29,7 @@ describe('자동 프로필 만들기 조건 (makeBlocker)', () => {
 		expect(makeBlocker(s, { ...ok, spec: false })).toMatch(/화면설계서/);
 		expect(makeBlocker({ ...s, sheets: [] }, ok)).toMatch(/시트/);
 		expect(makeBlocker({ ...s, url: 'localhost:8091' }, ok)).toMatch(/앱 주소/);
-		expect(makeBlocker(s, { ...ok, seed: false })).toMatch(/씨앗/);
+		expect(makeBlocker(s, { ...ok, seed: false })).toMatch(/시드/);
 	});
 });
 
@@ -51,10 +51,10 @@ describe('확인 상태 (reviewState)', () => {
 
 describe('요약·진입 경로 글', () => {
 	it('요약 한 줄', () => {
-		expect(reviewSummary(review)).toBe('화면 5개 · 콜아웃 연결 24/30 · 확인할 문제 1개 · 씨앗 없이');
+		expect(reviewSummary(review)).toBe('화면 5개 · 콜아웃 연결 24/30 · 확인할 문제 1개 · 시드 없이');
 		expect(
 			reviewSummary({ ...review, noSeed: false, problems: [], totals: { ...review.totals, problems: 0 } })
-		).toBe('화면 5개 · 콜아웃 연결 24/30 · 못 들어간 화면 없음 · 씨앗 프로필 사용');
+		).toBe('화면 5개 · 콜아웃 연결 24/30 · 못 들어간 화면 없음 · 시드 프로필 사용');
 	});
 
 	it('진입 경로', () => {

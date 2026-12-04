@@ -206,7 +206,7 @@ export interface Settings {
 	sheets?: string[];
 	/** 앱 프로필: auto = 자동으로 만들고 확인한 뒤 검수 (기본), file = 가진 프로필 파일 */
 	profileMode?: 'auto' | 'file';
-	/** 자동으로 만들 때 쓸 씨앗 프로필 (선택, 비우면 씨앗 없이) */
+	/** 자동으로 만들 때 쓸 시드 프로필 (선택, 비우면 시드 없이) */
 	autoSeed?: string;
 	/** 자동으로 만들 때 테스트 데이터 (한 줄에 이름=값, 예: query=inche) */
 	testData?: string;

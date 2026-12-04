@@ -7,7 +7,7 @@
  *   pnpm spike:tc-run --score out/<시각>/result.json --truth <QA 결과.xlsx>
  *   pnpm spike:tc-run --link --profile <앱 프로필.json> --spec <화면설계서 폴더>   (콜아웃 ↔ 앱 요소 자동 연결 채점, D-043 ③)
  *   pnpm spike:tc-run --graph --profile <앱 프로필.json> --spec <화면설계서 폴더>  (화면 이동 지도 채점, 앱을 열지 않음, D-043 ④)
- *   pnpm spike:tc-run [TC.xlsx] --auto --profile <씨앗 프로필.json> --spec <화면설계서 폴더>   (자동 프로필 만들기, D-043 ③④)
+ *   pnpm spike:tc-run [TC.xlsx] --auto --profile <시드 프로필.json> --spec <화면설계서 폴더>   (자동 프로필 만들기, D-043 ③④)
  *
  * 한 단계 = 화면설계서 콜아웃 하나의 사양(표시 내용·개수·키 동작·선택 시).
  *   1. 그 화면까지 간다 (앱 프로필의 진입 경로). 같은 화면의 단계들은 앱을 한 번만 연다 (D-038)
@@ -251,10 +251,10 @@ const { values, positionals } = parseArgs({
 		link: { type: 'boolean', default: false },
 		/** TC 실행 대신 화면설계서 화면 이동 지도를 프로필 진입 경로와 비교 (앱을 열지 않음, D-043 ④) */
 		graph: { type: 'boolean', default: false },
-		/** TC 실행 대신 자동 프로필 만들기: 씨앗만 쓰고 이동 지도를 따라 들어가며 콜아웃·진입·표시를 만든다 (D-043 ③④) */
+		/** TC 실행 대신 자동 프로필 만들기: 시드만 쓰고 이동 지도를 따라 들어가며 콜아웃·진입·표시를 만든다 (D-043 ③④) */
 		auto: { type: 'boolean', default: false },
 		/**
-		 * --auto: 씨앗 없이 (결정로그 초안 2026-12-03-씨앗없는자동프로필). --profile은 채점 정답으로만 쓰고, 그 프로필에서는
+		 * --auto: 시드 없이 (결정로그 초안 2026-12-03-시드없는자동프로필). --profile은 채점 정답으로만 쓰고, 그 프로필에서는
 		 * 앱 주소·수치 설정·테스트 데이터만 가져온다. 메뉴는 첫 화면에서 TC 시트 이름 글자로 찾는다 (menuDiscover.ts)
 		 */
 		'no-seed': { type: 'boolean', default: false },
@@ -1293,7 +1293,7 @@ class Runner {
 	resets = 0;
 	/** 키 확인 결과 (화면|콜아웃|키) — 같은 확인은 한 번만 실행 */
 	readonly moves = new Map<string, ReturnType<typeof checkSpecMove>>();
-	/** 되돌리기 설정. 씨앗 없는 자동 프로필은 메뉴를 찾은 뒤 다시 정한다 (refreshReset) */
+	/** 되돌리기 설정. 시드 없는 자동 프로필은 메뉴를 찾은 뒤 다시 정한다 (refreshReset) */
 	reset: ReturnType<typeof resetConfig>;
 	/**
 	 * 화면 표시(detect)별 깨끗한 상태의 요소 (D-043 ②): 앱을 연 뒤 다른 선택(OK·검색) 없이 그 화면에 들어왔을 때의 지문 요소.
@@ -3211,7 +3211,7 @@ async function linkMain(
 /**
  * 메뉴 화면을 ▼로 내려가며 단계마다 포커스가 든 섹션(focusedSection)을 캡처해 배치 서명을 만든다. 포커스가 revealStallKeys번
  * 안 움직이면(목록 끝) 멈춘다. 캡처는 드라이버 화면(브라우저·TV)이라 그림 px ↔ 화면 px 배율을 맞춘다.
- * 메뉴 항목에서 OK해도 포커스가 메뉴(GNB 등 씨앗 공통 요소)에 남는 앱이 있어, 그러면 먼저 메뉴에서 화면 가운데 쪽 방향키로 나온다 (그 키는 섹션 화면 진입 앞에도 넣는다)
+ * 메뉴 항목에서 OK해도 포커스가 메뉴(GNB 등 시드 공통 요소)에 남는 앱이 있어, 그러면 먼저 메뉴에서 화면 가운데 쪽 방향키로 나온다 (그 키는 섹션 화면 진입 앞에도 넣는다)
  */
 async function scanSections(
 	runner: Runner,
@@ -3316,7 +3316,7 @@ async function revealCallout(
 }
 
 /**
- * 자동 프로필 만들기 (D-043 ③④ "손 매핑 없이"): 주어진 프로필에서 씨앗(앱 주소·첫 화면까지 가는 길·공통 요소·되돌리기·
+ * 자동 프로필 만들기 (D-043 ③④ "손 매핑 없이"): 주어진 프로필에서 시드(앱 주소·첫 화면까지 가는 길·공통 요소·되돌리기·
  * 테스트 데이터)만 쓰고, 첫 화면부터 화면설계서 이동 지도를 따라 들어가며 화면마다 콜아웃 선택자(자동 연결), 진입 경로(이동 지도),
  * 화면 표시(화면끼리 비교)를 만든다. 주어진 프로필의 콜아웃 대응은 채점 정답으로만 쓴다.
  * 결과: out/auto-<시각>/auto-profile.local.json(초안, 사람이 승인), auto-report.md·json, snapshots/
@@ -3330,7 +3330,7 @@ async function autoMain(
 	tcLimits: ReadonlyMap<string, number> = new Map(),
 	cases: readonly TcCase[] = []
 ): Promise<void> {
-	// 씨앗의 손 별칭(aliases)은 쓰지 않는다. 화면설계서 키 동작 문장이 콜아웃을 부른 다른 이름(영문 콜아웃의 한글 이름 등)을
+	// 시드의 손 별칭(aliases)은 쓰지 않는다. 화면설계서 키 동작 문장이 콜아웃을 부른 다른 이름(영문 콜아웃의 한글 이름 등)을
 	// 배워 이동 지도·연결에 쓰고 자동 프로필에도 넣는다 — TC 문장이 같은 이름으로 부른다
 	const learned = learnAliases([...specNavs.values()], { ...given, aliases: {} });
 	const options: KeyMapOptions = { ...given, aliases: withLearnedAliases({}, learned) };
@@ -3367,8 +3367,8 @@ async function autoMain(
 	);
 	if (sectionSigs.size > 0) console.log(`목업 그림으로 배치 서명을 만든 화면 ${sectionSigs.size}개`);
 	// TC가 보는 장(--screen)의 화면과 거기로 가는 앞 화면만 (전체 내보내기의 다른 장 화면은 들어가지 않음)
-	// 씨앗 없이(--no-seed): 주어진 프로필은 채점 정답으로만. 진입·선택자·되돌리기 규칙은 하나도 가져오지 않는다
-	// 프로필 없이(웹 "자동으로 만들기")는 빈 프로필이라 언제나 씨앗 없이
+	// 시드 없이(--no-seed): 주어진 프로필은 채점 정답으로만. 진입·선택자·되돌리기 규칙은 하나도 가져오지 않는다
+	// 프로필 없이(웹 "자동으로 만들기")는 빈 프로필이라 언제나 시드 없이
 	const noSeed = values['no-seed'] || values.profile === undefined;
 	const auto = noSeed ? noSeedOf(profile) : seedOf(profile);
 	const seed = noSeed ? auto : profile;
@@ -3376,12 +3376,12 @@ async function autoMain(
 	const plan = limitPlan(planAutoEntries(graph, seed), (id) => inChapter(id, values.screen));
 	const query = seedQuery(seed);
 	const planned = new Set(plan.map((p) => p.screen));
-	// 메뉴: 씨앗 첫 화면 진입에서 (씨앗 없으면 앱 첫 화면에서 찾은 메뉴, 브라우저를 연 뒤 정함)
+	// 메뉴: 시드 첫 화면 진입에서 (시드 없으면 앱 첫 화면에서 찾은 메뉴, 브라우저를 연 뒤 정함)
 	let menuName: string | null = noSeed ? null : seedMenu(profile);
 	let entryFor = (m: string, i: string): ReturnType<typeof menuEntry> => menuEntry(profile, m, i);
 	// 이동 지도로 이 장에 들어가는 화면이 없으면: TC "메뉴 -> 항목 선택"과 메뉴 경로로 진입을 만든다 (menuEntry.ts)
 	const addMenuTargets = (): void => {
-		// 이 장 화면 중 이동 지도로 못 가는 것: TC "메뉴 -> 항목 선택"(만들 수 있는 줄), 없으면 시트 이름을 씨앗 메뉴 항목으로
+		// 이 장 화면 중 이동 지도로 못 가는 것: TC "메뉴 -> 항목 선택"(만들 수 있는 줄), 없으면 시트 이름을 시드 메뉴 항목으로
 		const head = plan.length;
 		const inThis = (id: string): boolean => inChapter(id, values.screen);
 		const fromTc = tcMenuTargets(cases, inThis, (m, i) => entryFor(m, i) !== null);
@@ -3410,7 +3410,7 @@ async function autoMain(
 				entry: made.entry,
 				source: 'menu',
 				edge: null,
-				note: `${t.basis} → ${noSeed ? '찾은' : '씨앗'} 메뉴 경로`
+				note: `${t.basis} → ${noSeed ? '찾은' : '시드'} 메뉴 경로`
 			});
 			planned.add(t.screen);
 		}
@@ -3502,7 +3502,7 @@ async function autoMain(
 		auto.screens[screen] = def;
 		ctx.registry = buildRegistry(auto);
 	};
-	// 씨앗 진입의 "#1이 보일 때까지" 같은 기다림은 그 콜아웃을 아직 잇기 전이면 뺀다 (안정화 대기·화면 표시로 기다린다)
+	// 시드 진입의 "#1이 보일 때까지" 같은 기다림은 그 콜아웃을 아직 잇기 전이면 뺀다 (안정화 대기·화면 표시로 기다린다)
 	const known = (screen: string, steps: readonly EntryStep[]): EntryStep[] =>
 		steps.filter((st) => !('waitFor' in st) || ctx.registry.resolve(screen, st.waitFor) in ctx.registry.elements);
 	try {
@@ -3592,7 +3592,7 @@ async function autoMain(
 									null
 							});
 				let made = entryOf(item.edge);
-				// 씨앗 없이: 같은 앞 화면에서 이 화면으로 오는 선이 여럿이면 사람이 준 시험 데이터(testData)를 넣는 길을 먼저 쓴다
+				// 시드 없이: 같은 앞 화면에서 이 화면으로 오는 선이 여럿이면 사람이 준 시험 데이터(testData)를 넣는 길을 먼저 쓴다
 				// (추천 항목 OK 같은 다른 길은 결과 내용이 TC가 전제한 것과 달라질 수 있음, alternateEntry)
 				if (noSeed) {
 					const alt = preferDataEntry(
@@ -3720,7 +3720,7 @@ async function autoMain(
 				note += ` (주의: 앞 화면 ${from}과 보이는 요소가 같음 — 진입이 화면을 바꾸지 못했거나 이 실행 환경에서 같은 모습)`;
 				console.log(`    [주의] 앞 화면 ${from}과 보이는 요소가 같음`);
 			}
-			// 씨앗 없이 메뉴로 들어간 화면: 장 화면마다 콜아웃을 이어 보고 뚜렷이 더 잘 맞는 화면이 있으면 그 화면으로 본다 (landing.ts).
+			// 시드 없이 메뉴로 들어간 화면: 장 화면마다 콜아웃을 이어 보고 뚜렷이 더 잘 맞는 화면이 있으면 그 화면으로 본다 (landing.ts).
 			// 이 화면은 계획에서 빼 두어 그 화면에서 이동 지도로 다시 들어가게 한다
 			if (noSeed && item.source === 'menu') {
 				const ratios = new Map<string, number>();
@@ -3999,7 +3999,7 @@ async function autoMain(
 		const draft = draftCallouts([{ screenId: job.screen, callouts: [link] }])[job.screen]?.[job.no];
 		if (draft !== undefined) def.callouts = { ...def.callouts, [job.no]: draft };
 	}
-	// 화면 표시: 화면끼리 비교. 첫 화면은 씨앗 표시를 그대로 두고(처음 화면을 알아보는 값) 고른 것은 리포트에만
+	// 화면 표시: 화면끼리 비교. 첫 화면은 시드 표시를 그대로 두고(처음 화면을 알아보는 값) 고른 것은 리포트에만
 	const detects = chooseDetects(snaps, links);
 	const detectRows: string[] = [];
 	for (const [screen, choice] of detects) {
@@ -4037,7 +4037,7 @@ async function autoMain(
 	const lines = [
 		'# 자동 프로필 (D-043 ③④)',
 		'',
-		`- 화면 ${done.length}개: 진입 경로를 이동 지도로 만든 화면 ${counts.auto}개, 씨앗·주어진 프로필을 쓴 화면 ${counts.seed}개, 못 들어간 화면 ${errors.length}개${noSeed ? ' (씨앗 없이)' : ''}`,
+		`- 화면 ${done.length}개: 진입 경로를 이동 지도로 만든 화면 ${counts.auto}개, 시드·주어진 프로필을 쓴 화면 ${counts.seed}개, 못 들어간 화면 ${errors.length}개${noSeed ? ' (시드 없이)' : ''}`,
 		`- 콜아웃 연결 (주어진 프로필 대응과 비교): 일치 ${summary.match}/${summary.graded}, 감쌈·포함 ${summary.related}, 다름 ${summary.wrong}, 못 고름 ${summary.none}`,
 		entryLines[0] ?? '',
 		`- 프로필 형식 검사: ${invalid.length === 0 ? '통과' : `오류 ${invalid.length}개`}`,
@@ -4112,7 +4112,7 @@ async function main(): Promise<void> {
 	}
 
 	const tcFile = positionals[0];
-	// --auto는 프로필 없이 앱 주소(--url)만으로도 만든다 (씨앗 없이, 웹 "자동으로 만들기")
+	// --auto는 프로필 없이 앱 주소(--url)만으로도 만든다 (시드 없이, 웹 "자동으로 만들기")
 	const blank = values.auto && values.profile === undefined;
 	if (
 		(tcFile === undefined && !values.link && !values.graph && !values.auto) ||

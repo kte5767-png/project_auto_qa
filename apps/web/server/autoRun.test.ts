@@ -12,7 +12,7 @@ const req: AutoRequest = { tc: 'TC.xlsx', spec: 'ux', url: 'http://localhost:809
 const paths = { tc: '/abs/TC.xlsx', spec: '/abs/ux', seed: null };
 
 describe('자동 프로필 만들기 인자 (autoArgs)', () => {
-	it('씨앗 없이: --profile 없이 앱 주소·장·폴더 이름만', () => {
+	it('시드 없이: --profile 없이 앱 주소·장·폴더 이름만', () => {
 		expect(autoArgs(req, paths, ['4'], 'auto-1')).toEqual([
 			'/abs/TC.xlsx',
 			'--auto',
@@ -27,7 +27,7 @@ describe('자동 프로필 만들기 인자 (autoArgs)', () => {
 		]);
 	});
 
-	it('씨앗·테스트 데이터·화면 보기·AI 보조를 붙인다', () => {
+	it('시드·테스트 데이터·화면 보기·AI 보조를 붙인다', () => {
 		const cli = autoArgs(
 			{ ...req, testData: 'query=inche\n\n# 메모\n', headed: true, aiAssist: true, aiModel: 'gemma4:e4b' },
 			{ ...paths, seed: '/abs/seed.json' },

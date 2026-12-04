@@ -10,7 +10,7 @@ import type { ElementDef, EntryStep } from './scenario';
  * 메뉴로 들어가는 장 (D-043 ③④의 연장, 손 연결 없음).
  *
  * 화면설계서 이동 지도에 들어오는 선이 없는 장(설정 등)은 TC가 진입을 적는다: "GNB -> Settings 버튼 선택 시".
- * - 메뉴 이름("GNB")은 씨앗 프로필의 공통 요소 이름과 맞추고, 씨앗 첫 화면의 진입 경로
+ * - 메뉴 이름("GNB")은 시드 프로필의 공통 요소 이름과 맞추고, 시드 첫 화면의 진입 경로
  *   ("메뉴까지 → 메뉴 항목까지 → OK")에서 메뉴 항목만 TC가 말한 글자의 항목으로 바꾼다 (menuEntry)
  * - 그 장에서 들어오는 선이 없는 다른 화면(탭·섹션 화면)은 메뉴 화면에서 자기 콜아웃 ①로 포커스를 옮겨 들어간다.
  *   콜아웃 ①은 메뉴 화면 스냅숏에서 이름과 글자가 같은 포커스 가능 요소 하나로 정한다 (tabTarget)
@@ -60,7 +60,7 @@ export function tcMenuTargets(
 	return out;
 }
 
-/** 씨앗 첫 화면 진입이 쓰는 메뉴 요소 이름 ("… 메뉴까지 → 메뉴 항목까지 → OK"의 메뉴). 그 꼴이 아니면 null */
+/** 시드 첫 화면 진입이 쓰는 메뉴 요소 이름 ("… 메뉴까지 → 메뉴 항목까지 → OK"의 메뉴). 그 꼴이 아니면 null */
 export function seedMenu(seed: AppProfile): string | null {
 	const first = Object.values(seed.screens).find((d) => d.from === undefined);
 	const steps = first?.entry ?? [];
@@ -77,7 +77,7 @@ export function seedMenu(seed: AppProfile): string | null {
 
 /**
  * TC에 메뉴 문장이 없는 장: 시트 이름이 메뉴 항목 이름인 앱이 많다 ("My Luggage" 시트 = GNB "My Luggage").
- * 시트마다 그 장에서 가장 앞 번호 화면을 "씨앗 메뉴 -> 시트 이름"으로 들어가 본다 (앱에 그 항목이 없으면 진입이 실패할 뿐).
+ * 시트마다 그 장에서 가장 앞 번호 화면을 "시드 메뉴 -> 시트 이름"으로 들어가 본다 (앱에 그 항목이 없으면 진입이 실패할 뿐).
  * specScreens가 주어지면 화면설계서에 있는 화면 중에서 고른다 (메뉴는 장의 첫 화면 — TC가 그 화면을 직접 다루지 않아도).
  * titles가 주어지고 장의 첫 화면 제목이 "바탕 - 상태"(로그아웃 시·없을 경우 같은 조건이 붙은 상태)인데 같은 바탕만 있는 제목의
  * 화면이 장 안에 있으면 그 화면으로 간다 — 메뉴로 들어가면 조건 없는 기본 상태가 뜬다 (이동 지도의 가족 규칙과 같은 생각)
@@ -124,8 +124,8 @@ export function sheetMenuTargets(
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
- * 씨앗 첫 화면의 진입에서 메뉴 항목만 바꾼 진입. 씨앗 진입이 "… 메뉴까지 누르기 → 메뉴 항목까지 누르기 → OK" 꼴이고
- * 메뉴 이름이 씨앗 공통 요소(이름·names)와 맞을 때만. 새 요소 "메뉴: 항목"(메뉴 선택자 + 항목 글자)을 함께 돌려준다
+ * 시드 첫 화면의 진입에서 메뉴 항목만 바꾼 진입. 시드 진입이 "… 메뉴까지 누르기 → 메뉴 항목까지 누르기 → OK" 꼴이고
+ * 메뉴 이름이 시드 공통 요소(이름·names)와 맞을 때만. 새 요소 "메뉴: 항목"(메뉴 선택자 + 항목 글자)을 함께 돌려준다
  */
 export function menuEntry(
 	seed: AppProfile,

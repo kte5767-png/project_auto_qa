@@ -87,7 +87,7 @@ function ScreenRow({ s }: { s: ReviewScreen }) {
 }
 
 /**
- * 새 검수 Step 4 "앱 프로필": 기본은 앱 주소·TC·화면설계서로 자동으로 만들고(씨앗 없이), 만든 화면·진입 경로·요소 연결을
+ * 새 검수 Step 4 "앱 프로필": 기본은 앱 주소·TC·화면설계서로 자동으로 만들고(시드 없이), 만든 화면·진입 경로·요소 연결을
  * 확인한 뒤 그 프로필로 검수한다. 가진 프로필 파일을 쓸 수도 있다.
  */
 export function AutoProfileStep({
@@ -168,7 +168,7 @@ export function AutoProfileStep({
 						onChange={(e) => set({ testData: e.target.value })}
 					/>
 					<details style={{ marginTop: 6 }}>
-						<summary className="small muted">고급: 씨앗 프로필 (비우면 씨앗 없이)</summary>
+						<summary className="small muted">고급: 시드 프로필 (비우면 시드 없이)</summary>
 						<input
 							type="text"
 							value={s.autoSeed ?? ''}

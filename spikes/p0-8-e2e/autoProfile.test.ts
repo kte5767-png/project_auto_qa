@@ -100,7 +100,7 @@ const PROFILE: AppProfile = {
 	}
 };
 
-describe('씨앗', () => {
+describe('시드', () => {
 	it('콜아웃에 손으로 이은 공통 요소·이름 대응·화면 정의는 뺀다', () => {
 		const seed = seedOf(PROFILE);
 		expect(Object.keys(seed.elements ?? {})).toEqual(['GNB 찾기']);
@@ -108,7 +108,7 @@ describe('씨앗', () => {
 		expect(seed.screens).toEqual({});
 	});
 
-	it('검색어는 testData, 없으면 씨앗 진입에서 확인까지 보낸 글자', () => {
+	it('검색어는 testData, 없으면 시드 진입에서 확인까지 보낸 글자', () => {
 		expect(seedQuery(PROFILE)).toBe('b');
 		expect(seedQuery({ ...PROFILE, testData: { query: 'x' } })).toBe('x');
 	});
@@ -117,7 +117,7 @@ describe('씨앗', () => {
 describe('planAutoEntries', () => {
 	const plan = planAutoEntries(buildScreenGraph(SCREENS), PROFILE);
 
-	it('첫 화면은 씨앗, 나머지는 이동 지도를 넓이 우선으로 따라가고, 못 가는 프로필 화면은 프로필 진입', () => {
+	it('첫 화면은 시드, 나머지는 이동 지도를 넓이 우선으로 따라가고, 못 가는 프로필 화면은 프로필 진입', () => {
 		expect(plan.map((p) => [p.screen, p.from, p.source])).toEqual([
 			['9.2', null, 'seed'],
 			['9.1', '9.2', 'auto'],
@@ -272,7 +272,7 @@ describe('화면 표시·입력란', () => {
 		expect(endsWithTyping([])).toBe(false);
 	});
 
-	it('앞 화면과 구별되지 않는 표시는 앞 화면 표시를 함께 쓰고, 첫 화면은 씨앗, 못 고르면 주어진 프로필', () => {
+	it('앞 화면과 구별되지 않는 표시는 앞 화면 표시를 함께 쓰고, 첫 화면은 시드, 못 고르면 주어진 프로필', () => {
 		const shared = { selector: '.cities', sharedWith: ['9.2', '9.3'], reason: '' };
 		const at = { current: ':not(*)', from: '9.2', fromDetect: '.panel', given: '.given' };
 		expect(settleDetect(shared, at).detect).toBe('.panel');
@@ -280,7 +280,7 @@ describe('화면 표시·입력란', () => {
 		expect(settleDetect(null, at).detect).toBe('.given');
 		expect(settleDetect(null, { ...at, given: null }).detect).toBe(':not(*)');
 		expect(settleDetect(shared, { ...at, current: '.seed', from: null }).detect).toBe('.seed');
-		// 씨앗 없이: 첫 화면이 탐색 중 표시(:not(*))뿐이면 고른 표시, 씨앗 표시가 있으면 그대로
+		// 시드 없이: 첫 화면이 탐색 중 표시(:not(*))뿐이면 고른 표시, 시드 표시가 있으면 그대로
 		expect(settleDetect(shared, { ...at, current: ':not(*)', from: null, noSeed: true }).detect).toBe('.cities');
 		expect(settleDetect(null, { ...at, current: ':not(*)', from: null, noSeed: true }).detect).toBe(':not(*)');
 		expect(settleDetect(shared, { ...at, current: ':not(*)', from: null }).detect).toBe(':not(*)');
@@ -574,7 +574,7 @@ describe('섹션 화면 찾기 (focusedSection·matchSections)', () => {
 	});
 });
 
-describe('씨앗 없이', () => {
+describe('시드 없이', () => {
 	it('앱 주소·수치 설정·테스트 데이터만 남기고 사람이 고른 선택자·진입·되돌리기 규칙은 모두 뺀다', () => {
 		const given: AppProfile = {
 			...PROFILE,
