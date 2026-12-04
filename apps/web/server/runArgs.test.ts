@@ -26,6 +26,14 @@ describe('aiArgs', () => {
 		]);
 	});
 
+	it('교차 확인 시간(분)은 교차 확인을 켰을 때만 넘기고 범위를 검사한다', () => {
+		expect(aiArgs({ aiCheck: true, aiBudgetMin: 5 })).toEqual(['--ai-check', '--ai-budget-min', '5']);
+		expect(aiArgs({ aiAssist: true, aiBudgetMin: 5 })).toEqual(['--ai-assist']);
+		expect(() => aiArgs({ aiCheck: true, aiBudgetMin: 0 })).toThrow(/교차 확인 시간/);
+		expect(() => aiArgs({ aiCheck: true, aiBudgetMin: Number.NaN })).toThrow(/교차 확인 시간/);
+		expect(() => aiArgs({ aiCheck: true, aiBudgetMin: '5; rm' as never })).toThrow(/교차 확인 시간/);
+	});
+
 	it('명령줄에 넘길 수 없는 글자·값은 막는다', () => {
 		expect(() => aiArgs({ aiCheck: true, aiModel: 'a & del x' })).toThrow(/모델 이름/);
 		expect(() => aiArgs({ aiCheck: true, aiOnDisagree: 'auto' as never })).toThrow(/mark/);

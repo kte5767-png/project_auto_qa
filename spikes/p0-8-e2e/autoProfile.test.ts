@@ -10,6 +10,7 @@ import type {
 	ScreenEdge
 } from '@auto-qa/planner';
 import { describe, expect, it } from 'vitest';
+import { PROFILE_FORMAT, validateProfile } from './profile';
 import {
 	charLimitOf,
 	chooseDetects,
@@ -19,6 +20,9 @@ import {
 	previousPage,
 	inputCallout,
 	inChapter,
+	blankProfile,
+	isAutoRunId,
+	parseTestData,
 	limitPlan,
 	planAutoEntries,
 	rerouteEntry,
@@ -27,6 +31,7 @@ import {
 	sameView,
 	endsWithTyping,
 	screenNamesFrom,
+	noSeedOf,
 	seedOf,
 	seedQuery,
 	settleDetect
@@ -275,6 +280,10 @@ describe('화면 표시·입력란', () => {
 		expect(settleDetect(null, at).detect).toBe('.given');
 		expect(settleDetect(null, { ...at, given: null }).detect).toBe(':not(*)');
 		expect(settleDetect(shared, { ...at, current: '.seed', from: null }).detect).toBe('.seed');
+		// 씨앗 없이: 첫 화면이 탐색 중 표시(:not(*))뿐이면 고른 표시, 씨앗 표시가 있으면 그대로
+		expect(settleDetect(shared, { ...at, current: ':not(*)', from: null, noSeed: true }).detect).toBe('.cities');
+		expect(settleDetect(null, { ...at, current: ':not(*)', from: null, noSeed: true }).detect).toBe(':not(*)');
+		expect(settleDetect(shared, { ...at, current: ':not(*)', from: null }).detect).toBe(':not(*)');
 	});
 });
 
@@ -298,6 +307,51 @@ describe('limitPlan', () => {
 		expect(limitPlan(plan, (id) => inChapter(id, '4')).map((p) => p.screen)).toEqual(['1.1', '4.2', '4.5']);
 		expect(inChapter('4', '4')).toBe(true);
 		expect(inChapter('40.1', '4')).toBe(false);
+	});
+
+	it('쉼표로 여러 장을 받는다 (웹에서 시트 여럿)', () => {
+		expect(inChapter('7.3.4', '4,7')).toBe(true);
+		expect(inChapter('4.2', '4, 7')).toBe(true);
+		expect(inChapter('5.1', '4,7')).toBe(false);
+		expect(inChapter('4', ',')).toBe(false);
+	});
+});
+
+describe('프로필 없이 자동 프로필 (blankProfile·parseTestData·isAutoRunId)', () => {
+	it('앱 주소와 테스트 데이터만 든 빈 프로필은 형식 검사를 통과한다', () => {
+		const p = blankProfile(' http://localhost:8091/ ', { query: 'inche' });
+		expect(p).toEqual({
+			format: PROFILE_FORMAT,
+			version: 1,
+			name: '자동 프로필',
+			url: 'http://localhost:8091/',
+			testData: { query: 'inche' },
+			elements: {},
+			screens: {}
+		});
+		expect(validateProfile(p)).toEqual([]);
+		expect(blankProfile('http://a/').testData).toBeUndefined();
+	});
+
+	it('주소가 http(s)가 아니면 만들지 않는다', () => {
+		expect(() => blankProfile('')).toThrow(/앱 주소/);
+		expect(() => blankProfile('localhost:8091')).toThrow(/앱 주소/);
+	});
+
+	it('이름=값을 읽고, 값에는 = 이 들어가도 된다', () => {
+		expect(parseTestData(['query=inche', 'query@4.5#3-1=a=b', 'empty='])).toEqual({
+			query: 'inche',
+			'query@4.5#3-1': 'a=b',
+			empty: ''
+		});
+		expect(() => parseTestData(['noequal'])).toThrow(/이름=값/);
+		expect(() => parseTestData(['bad name=x'])).toThrow(/이름=값/);
+	});
+
+	it('결과 폴더 이름은 auto-로 시작하고 경로 글자가 없어야 한다', () => {
+		expect(isAutoRunId('auto-2026-12-04T06-50-00')).toBe(true);
+		expect(isAutoRunId('tc-2026')).toBe(false);
+		expect(isAutoRunId('auto-../x')).toBe(false);
 	});
 });
 
@@ -517,5 +571,29 @@ describe('섹션 화면 찾기 (focusedSection·matchSections)', () => {
 		);
 		// 9.5는 1.0, 9.1은 배너만 맞아 0.7 → 같은 섹션의 최고 점수보다 margin 넘게 낮아 뺌
 		expect([...m.keys()]).toEqual(['9.5']);
+	});
+});
+
+describe('씨앗 없이', () => {
+	it('앱 주소·수치 설정·테스트 데이터만 남기고 사람이 고른 선택자·진입·되돌리기 규칙은 모두 뺀다', () => {
+		const given: AppProfile = {
+			...PROFILE,
+			focusSelector: '.focused',
+			loading: '.spinner',
+			timing: { pollMs: 50 },
+			testData: { query: 'b' },
+			reset: { backKey: 'BACK' }
+		};
+		expect(noSeedOf(given)).toEqual({
+			format: 'auto-qa/app-profile',
+			version: 1,
+			name: 't',
+			url: 'http://x',
+			timing: { pollMs: 50 },
+			testData: { query: 'b' },
+			elements: {},
+			screens: {}
+		});
+		expect(planAutoEntries({ screens: [], edges: [], unresolved: [] } as never, noSeedOf(given))).toEqual([]);
 	});
 });

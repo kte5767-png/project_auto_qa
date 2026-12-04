@@ -5,6 +5,8 @@ import { LiveRun } from './pages/LiveRun';
 import { NewRun } from './pages/NewRun';
 import { Result } from './pages/Result';
 import { parseRoute } from './route';
+import { applyTheme, currentTheme, nextTheme } from './theme';
+import type { Theme } from './theme';
 import type { Route } from './route';
 import { useLiveStream } from './useLiveStream';
 
@@ -18,6 +20,12 @@ export function App() {
 	const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
 	// 진행·로그·실시간 화면은 서버가 바뀌는 즉시 밀어 준다 (SSE)
 	const stream = useLiveStream();
+	const [theme, setTheme] = useState<Theme>(currentTheme);
+	const toggleTheme = (): void => {
+		const t = nextTheme(theme);
+		applyTheme(t);
+		setTheme(t);
+	};
 	const live = stream.live;
 
 	useEffect(() => {
@@ -40,8 +48,7 @@ export function App() {
 		<>
 			<header className="top">
 				<a className="brand" href="#/">
-					<span className="brand-mark" />
-					TVLens QA
+					FocusProof
 				</a>
 				<nav className="nav">
 					{tab('home', '#/', '홈')}
@@ -50,18 +57,24 @@ export function App() {
 					{tab('result', '#/result', '결과')}
 					{tab('history', '#/history', '이력')}
 				</nav>
-				<span className="who">로컬 PC · 로컬 LLM만 사용</span>
+				<button
+					className="theme-toggle"
+					onClick={toggleTheme}
+					title={theme === 'dark' ? '밝은 화면으로' : '어두운 화면으로'}
+					aria-label={theme === 'dark' ? '밝은 화면으로' : '어두운 화면으로'}
+				>
+					{theme === 'dark' ? '☀ 밝게' : '☾ 어둡게'}
+				</button>
 			</header>
 			{route.page === 'home' && <Dashboard live={live} />}
-			{route.page === 'new' && <NewRun running={running} />}
+			{route.page === 'new' && <NewRun running={running} stream={stream} />}
 			{route.page === 'live' && <LiveRun stream={stream} />}
 			{route.page === 'result' && <Result id={route.id} step={route.step} />}
 			{route.page === 'history' && <History />}
 			<footer className="foot">
 				<span>
-					<b>TVLens QA</b>AI 기반 TV 앱 UX 시나리오·TC 자동 검수
+					<b>FocusProof</b>AI 기반 TV 앱 UX 시나리오·TC 자동 검수
 				</span>
-				<span>규칙 기반 판정 + 로컬 AI 보조 · 회사 자료는 이 PC 밖으로 나가지 않음</span>
 			</footer>
 		</>
 	);

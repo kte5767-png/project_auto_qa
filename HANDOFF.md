@@ -1,9 +1,125 @@
 # 인수인계 (다음 작업자용)
 
 이 저장소는 여러 AI가 번갈아 작업합니다. 작업을 시작하기 전에 이 파일을 읽고, 끝낼 때 맨 아래 "작업 기록"에 한 줄을 남기고 이 파일을 고쳐 주세요.
-기준 시각: 2026-12-03 13:10 KST · main (PR #36~#50 머지됨, #34 닫음) + 브랜치 `claude/project-thread-z0yvfy`(엔진 버그: 재진입 뒤 개수 조건 재판정) · 작성: Claude
+기준 시각: 2026-12-04 저녁 KST · main 02e70ed (PR #53~#55 머지, 시연 8093 배포) + 브랜치 `feat/auto-profile-no-seed`(main 합침, 웹 자동 프로필 PR 머지) · 작성: Claude
 
 ## 0. 먼저 읽을 것 — 지금 상태 한눈에 (다음 작업자용 요약)
+
+### ★ 2026-12-04 밤 최신 — 웹 검수 피드백: 반복 줄이기·GNB 이름 배우기 (브랜치 `fix/repeat-gnb-web` → `feat/auto-profile-no-seed`)
+
+사용자 피드백(웹 5180에서 직접 검수): ① 같은 동작을 지나치게 반복 ② GNB 같은 공통 영역 시나리오를 못 받아들임. 시연 영상은 사용자가 직접 함(작업자는 신경 쓰지 말 것).
+
+- **원인 (실행 tc-2026-12-04T11-09-37 trail로 셈)**: 키 618번·홈 복귀 39번. Search!47(4.5 Back to Top) 한 단계가 243번 — 4.5 표시(detect)인 카테고리 영역을 앱이 목록 스크롤 시 DOM에서 뺌(가상 목록, 실제 앱으로 확인) → `reach`가 "화면 벗어남"으로 보고 키 확인마다 홈→메뉴→검색→▼30번. GNB: "[◀] GNB 확장"(9·10·11·22·31)이 `"GNB"에 대응된 요소가 없음` — 자동으로 찾은 메뉴 요소 이름이 "메뉴 (자동)"뿐.
+- **고친 것 (Search 전용 규칙 없음)**:
+  1. `spikes/p0-8-e2e/stayOnScreen.ts` `staysOnScreen` + `Runner.staysIn`: 키 뒤 포커스가 이 화면 콜아웃에 있고 그 요소를 같이 쓰는 다른 화면이 떠 있지 않으면 표시가 사라져도 같은 화면 → 그 자리에서 목표로 (못 가면 예전처럼 홈부터). 단계 시작의 화면 확인은 그대로 엄격.
+  2. `menuDiscover.ts` `menuSpecName`: 찾은 메뉴 항목 글자를 서로 다른 것으로 가장 많이 언급하는 화면설계서 장(유일, `minSpecHits` 3 이상)의 제목을 메뉴 요소 다른 이름으로 — 전체 화면설계서에서 0.4 "GNB"(Home·Search·Destinations, 다른 장은 최대 1).
+  3. `packages/db/src/open.ts` `prepareDataDir`: pglite 데이터 폴더 상위(.data)가 없으면 만듦 (새 PC에서 이력 DB가 안 열리던 문제). 웹 이력은 `.env`의 `DATABASE_URL=pglite:./.data/pglite`가 있어야 나옴.
+- **회귀 (씨앗 없이, 웹과 같은 `--auto --url … --data query=inche`, 8091)**: 판정 22/23 (Pass 19·Fail 1·확인 필요 2·미실행 1) · 원본과 같은 판정 19/23 · 틀린 Pass 0 — 이전과 같음. 키 618 → **410**, 홈 복귀 39 → 32, Search!47 243 → **60**, 46 31 → 6. GNB 조건 5개 확인 불가 → Pass(◀ → 메뉴 Search, TC대로).
+- 검사: lint·typecheck 통과, 바뀐 파일 prettier(`--end-of-line auto`) 통과, 테스트 910/912 (실패 2개는 예전부터 PC 전용: history.test 로캘, db.test 부하 타임아웃).
+- **앱 백엔드에 따라 점수가 달라짐 (2026-12-04 22시, 사용자 확인)**: 8091 앱 `.env`를 로컬 백엔드 localhost:8080으로 바꾸면 "inche" 검색 결과가 1개(dev 서버는 57개)라 Search 판정 17/23·원본과 같은 판정 14/23·틀린 Pass 0 (바뀐 단계는 모두 4.5: 38·45 Fail, 39 확인 필요, 46·47 미실행). 코드 문제 아님. **시연은 dev 서버(twin-dev.t-win.kr:8091) 기준 22/23** — 사용자가 시연 때 dev로 돌림. 로컬 백엔드로 측정하려면 결과가 여러 줄·카테고리 2개 이상인 검색어/데이터 필요.
+- **남은 것 (사용자: 다음에)**: Search!34(4.4 팝업) 키 76번·홈 복귀 9번 — 키가 팝업을 닫으면 홈부터 다시 엶. 앞 화면(4.2 ⑤)에서 OK만으로 다시 여는 "진입 경로 일부 다시 밟기"가 필요. 결정로그 반영 필요: staysOnScreen(표시가 사라진 같은 화면), menuSpecName(메뉴 이름을 화면설계서 장에서 배움).
+
+### ★ 2026-12-04 밤(22시) 최신 상태 — 웹 화면 색·다크 모드 (PR #62·#64 → `feat/auto-profile-no-seed`, 웹만)
+
+- PR #62: 페이지 머리를 남색 띠(판넬 사선 SVG)로, 수치 카드 흰 바탕 + 판정 색 줄, 처리 과정 번호 타임라인, 바탕을 한 단계 진하게(`styles.css` 맨 아래 덮어쓰기 덩어리). 사용자 취향: 그라데이션·빛 번짐·격자·유리 효과는 "AI스럽다"고 싫어함.
+- PR #64: 다크 모드. 헤더 오른쪽 버튼, 처음엔 OS 설정, 고르면 localStorage(`focusproof-theme`) 기억. `index.html` 인라인 스크립트로 첫 화면부터 적용, 규칙은 `src/theme.ts`(테스트). `html[data-theme='dark']`에서 색 변수만 바꾸고 남색으로 칠하던 면은 `--fill`. 사용자 확정 톤: 색은 그대로, 채도는 선명하게(짙은 남색 바탕 #151a2d·판 #1d2440·파랑 #3d6ef2·흰 제목). 내려받는 결과 보고서 HTML은 아직 밝은 화면만.
+- 캡처 확인은 클라우드에서 가짜 실행 3개로 함(실제 PC 검수로는 안 봄). 클라우드에서 캡처할 땐 npm `pretendard` 패키지 otf를 `~/.local/share/fonts`에 넣어야 글꼴이 맞음(jsdelivr 막힘).
+
+### ★ 2026-12-04 밤 최신 상태 — 검수 웹 화면 다듬기 (브랜치 `feat/web-ui-polish` → `feat/auto-profile-no-seed`, 웹만 바뀜)
+
+사용자 요청(12-04): 로고·이름이 별로, 헤더 '로컬 PC · 로컬 LLM만 사용'과 footer '규칙 기반 판정 + 로컬 AI 보조 …' 삭제, 실시간 미리보기 키우기, 실행 중 미리보기 아래에 진행 중 단계 카드(단계 목록 누르면 그 단계로), 결과 보고서 HTML이 txt 같음.
+
+- **이름**: `TVLens QA` → **FocusProof** (로고 마크 없앰, 글자만). 다른 후보: TVeri, SpecRemote. 바꾼 곳: `apps/web/src/App.tsx`(헤더·footer), `apps/web/index.html`(탭 제목), 보고서 footer.
+- **검수 중 화면**(`apps/web/src/pages/LiveRun.tsx`): 페이지 폭 1560px(`.page.wide`), 양옆 열 280/300px → 미리보기 약 1.5배. 미리보기 아래 `FocusCard` — 단계 ID·화면 번호·이름·상태 칩, 끝난 단계는 조건마다 판정(✓ 일치 / 확인 안 함 …), 진행 중이면 지금 하는 일·경과·리모컨 입력. 단계 목록을 누르면 그 단계로 고정(파란 테두리), "진행 중 단계로" 또는 같은 단계를 다시 누르면 진행을 따라감. 고르는 규칙은 순수 함수 `focusedStep`(`apps/web/src/live.ts`, 테스트 있음). 바로 확인 카드는 예전처럼 그 자리에서 펼침.
+- **결과 보고서**(`apps/web/server/report.ts`): 남색 머리띠, 요약 카드(판정 색), 분포 막대, 목차, 표 카드, 단계 카드 왼쪽 판정 색 줄, 캡처 격자, 인쇄용 CSS. 내용·문구는 그대로.
+- **검사**: `pnpm check` 통과(112파일·901테스트). 가짜 실시간 이벤트로 검수 중 화면, 예시 실행으로 보고서를 캡처해 확인. PC 실제 검수로는 아직 안 봄.
+
+### ★ 2026-12-04 저녁 최신 상태 — 씨앗 없이 Search 판정 22/23 (브랜치 `feat/search-no-seed` → `feat/auto-profile-no-seed`)
+
+목표(사용자 확정 12-04): 씨앗 프로필 없이(앱 주소 + 테스트 데이터 `query=inche`만, 웹과 같은 `tc.ts --auto --url … --data …`) 만든 자동 프로필로 Search 검수 시 **판정까지 끝난 단계(Pass·Fail·확인 필요) ≥17/23, 미실행은 세지 않음, 틀린 Pass 0**. 이번 시연은 Search만 (Settings는 머지 조건 아님).
+
+- **결과 (씨앗 없이, 대상 앱 8091, 로컬 AI 끔)**: 판정 **22/23** (Pass 19 · Fail 1 · 확인 필요 2) · 미실행 1 · 원본 QA와 같은 판정 **19/23** (씨앗 있는 기준 18/23보다 1 많음) · 틀린 Pass 0. 장 화면 9개 중 7개 진입, 씨앗 사용 0.
+  - Fail: Search!24 (▲ → 주간 인기 도시[0], TC는 추천 검색어 — 사용자가 Fail로 정한 것, 이번엔 4.3에 들어가 조건을 실제로 확인한 Fail)
+  - 확인 필요: Search!10 (Marquee 앱 약 1초 vs TC 2초), Search!34 (저장 Off→On 뒤 기록이 안 보임 — 지워진 것인지 숨긴 것인지 화면으로 가릴 수 없음, TV 확인 대기)
+  - 미실행: Search!7 (4.1.1 가상 키보드, TV)
+  - 고치기 전(1차) 측정: 판정 20/23·같은 판정 18/23. 그때 Search!24 Pass는 4.3에 못 들어가 "[▲] 최근 검색어" 조건을 확인 못 한 채 나온 Pass라 믿을 수 없었음 (아래 알려진 문제 "판정 못 한 조건이 있는 Pass")
+- **고친 것 (Search 전용 규칙 없음, 수치는 설정)**:
+  1. `packages/planner/src/screenGraph.ts` `titleEdges`: 들어오는 이동이 없는 화면의 제목이 "… 메뉴/버튼/아이콘/탭" 콜아웃 이름(종류 낱말을 뗀 것)과 같으면 그 콜아웃 OK로 가는 이동(how `title`). 전체에서 그런 콜아웃이 하나뿐이고 "선택 시" 설명이 있을 때만. 종류 낱말은 `pressableSuffix` 설정. 전체 화면설계서에서 새 이동 2개(4.2#5→4.4, 5.3.6#4→3.23), Settings 영향 없음.
+  2. `spikes/p0-8-e2e/stateEntry.ts`: 참고 괄호로만 가리켜지고 진입 조건 줄 중 하나가 "있을 경우"(`existWords`)인 화면은 앞 화면(참고한 화면)에서 시험 데이터를 넣는 진입을 한 번 하고 BACK으로 돌아와 만든다(source `state`). 돌아온 화면이 앞 화면과 같으면(`sameView`) 만들지 않음. 진입 조건 첫 줄이 고친 이력(`[v1.0.4]`)일 수 있어 줄마다 본다.
+- **회귀 (씨앗 있음, `generality.sh 4 7`)**: Search 18/23·틀린 Pass 0·틀린 Fail 1(24)·틀린 TC 16/16, Settings 7/16·틀린 Pass/Fail 0. 기준 실행 비교(diff)는 기준 폴더가 db 폴더 out/에도 없어 건너뜀.
+- **검사**: lint·typecheck 통과, 바뀐 파일 prettier(`--end-of-line auto`) 통과, 테스트 876/878 — 실패 2개는 이번 변경과 무관: `apps/web/src/history.test.ts`(`localeCompare` 로캘 의존, PC ko-KR에서 한글이 먼저 — CI는 통과), `apps/web/server/db.test.ts`(측정과 겹친 부하로 5초 타임아웃, 단독 재실행 통과).
+- 측정 명령 (spikes/p0-8-e2e): `npx tsx tc.ts <TC사본> --auto --screen 4 --spec ux --url http://localhost:8091/ --data query=inche` → `npx tsx tc.ts <새 TC사본> --screen 4 --profile out/auto-…/auto-profile.local.json --spec ux --truth <QA결과보고서>`
+
+**남은 할 일 (순서대로)**
+
+1. PC에서 웹 한 바퀴(자동으로 만들기 → 확인 표 → 검수)를 Search 시트로 돌려 위 점수가 웹에서도 나오는지 확인.
+2. 4.7(4.6과 진입이 같아 못 만듦 — 결과 없음 상태의 다른 조건), 4.1.1(가상 키보드, TV).
+3. 씨앗 없는 Settings(`QA_NO_SEED=1 bash tools/generality.sh 7`)는 이번에 안 잼 — 시연 뒤.
+4. 결정로그 반영 필요: 제목=콜아웃 이름 이동(`titleEdges`), "있을 경우" 상태 화면을 시험 데이터 입력+BACK으로 만들기(`stateEntry`).
+
+### 2026-12-04 오후 상태 — 로컬 AI가 결과에 보이게 함 (PR #57·#58 `feat/auto-profile-no-seed`에 머지, PC 실모델 확인 끝)
+
+사용자 지시(12-04): "AI를 좀 살려봐" — AI 기반 QA인데 AI를 거의 안 쓰는 것처럼 보인다. 확인 결과 교차 확인(PR #49)·해석 보조(PR #50)는 있었지만 **기본으로 꺼져 있고, 켜도 확인 필요 단계의 AI 의견이 엑셀·리포트에 안 남았음**. 이번에 한 일(판정 규칙은 그대로, AI 혼자 Pass 확정 없음):
+
+- **확인 필요 조건의 AI 의견을 단계 설명에 한 줄로** (`packages/judge/src/cross.ts` `aiOpinionLines`·`stripCrossLines`): `[로컬 AI 의견] "조건" 통과로 보임 (신뢰도 0.90) — 근거`. 설명이 그대로 TC 엑셀 Issue Detail(`[확인 필요] …` 뒤)과 report.md·보고서에 들어감. 판정은 바꾸지 않음.
+- **묻는 순서를 확인 필요 조건 먼저**로 바꿈 (`crossCheck.ts` `orderItems`) — 시간 예산이 짧아도 사람이 볼 단계에 AI 의견이 꼭 붙게.
+- **report.md에 "로컬 AI 교차 확인" 절** (`crossReportText`): 실행 요약, 확인 필요 조건 AI 의견 목록, 코드와 AI가 다르게 본 조건 목록. Ollama 없으면 "하지 못함 · 판정은 코드대로"만.
+- **웹 결과 맨 위 "로컬 AI가 한 일" 카드** + 확인 필요 목록에 "로컬 AI 의견" 칩 + 의견만 있는 단계 칩은 "AI 판단 불가" 대신 "AI 의견 있음" (`apps/web/src/cross.ts` `aiWork`·`stepCrossChip`). 끈 채 돈 실행은 "켜면 의견이 붙는다"고 안내.
+- **웹 기본값: 로컬 AI 교차 확인 켬, 예산 5분**(`aiBudgetMin` → `tc.ts --ai-budget-min`). 단 `out/web-settings.json`에 예전에 `aiCheck:false`가 저장돼 있으면 그 값이 이김 → 새 검수 화면에서 체크박스를 켜면 됨. CLI(`pnpm spike:tc-run`) 기본은 그대로 꺼짐(측정 스크립트 회귀 없음).
+- 검사: `pnpm check` 통과(109파일·861테스트). 가짜 Ollama로 흐름·연결 실패 모두 테스트. 실제 gemma4:e4b로 Search 시트 확인은 **아직 사용자 PC에서 안 돌림**(이 클라우드에는 Ollama·회사 TC 없음).
+
+- **PC 실측(12-04, gemma4:e4b, CPU 100%) 뒤 보완 (PR 후속)**: 실제 Search 결과(tc-2026-12-04T06-45-58)로 경로는 오류 없이 돌고 판정 변경 0, 엑셀 쓰기 정상. 그러나 ① 확인 필요 3단계(10·31 motion, 34 "보이지 않음")는 설계상 AI에 묻지 않아 의견이 0 → 이제 리포트·웹에 "확인 필요지만 AI에 묻지 않은 조건 + 이유"를 남김(`ai-review.ts` `unaskedReviews`, `CrossRunSummary.notAsked`) ② AI "판단 불가"도 의견 줄로 남김 ③ 그림 두 장 답이 5분을 넘자 Node fetch(undici headersTimeout 5분)가 끊어 "연결 못 함"으로 잘못 보임 → `OllamaClient`를 node:http로 바꿔 `timeoutMs`(기본 10분)만 적용, 시간 초과는 "응답 시간 초과"로 표시. CPU에서 조건 하나 약 50초(Search 51개 전부 ≈ 45분), 기본 예산 5분이면 확인 필요 조건 + 교차 확인 몇 개.
+- PC 주의: 기본 node가 Volta v16이라 pnpm이 안 돎 → `C:\Program Files\nodejs`(v26)를 PATH 앞에.
+
+- **PC 재확인(12-04, 0fccb16, gemma4:e4b CPU, 예산 10분)**: tc-2026-12-04T06-45-58 사본으로 조건 9/51 물음 — 일치 6 · 불일치 0 · 판단 불가 2 · 묻지 않은 확인 필요 9(10·31 움직임, 34 목표 못 찾음, 47 키·포커스 6), 651초. Search!46 확인 필요는 41초에 답(판단 불가 0.50) → 엑셀 사본 K46·리포트·웹 카드에 `[로컬 AI 의견]` 줄 확인. 판정 변경 0, 시간 초과 0(177·282초 요청도 정상). 결정로그 보완 초안: `/mnt/project-files/결정로그-초안/2026-12-04-로컬AI의견표시.md`(D-054 보완).
+- 남은 관찰: 결과 엑셀을 쓴 같은 프로세스에서 `readWorkbook`을 다시 부르면 출력 없이 끝남(별도 프로세스는 정상). tc.ts는 다시 읽지 않아 지금 영향 없음.
+
+**다음 할 일**: ① 실제 웹 검수 한 번(교차 확인 켬)으로 progress.json에도 교차 확인 결과가 들어가 웹 카드 숫자가 맞는지 확인(코드상 맞음, 사본으로만 확인함) ② 아래 "웹에서 자동 프로필" 상태의 할 일 순서 그대로. 움직임(글자 흐름 시작 시각) 조건에 AI를 쓰려면 화면 여러 장(시간 순) 입력이 필요 — 별도 기획.
+
+### ★ 2026-12-04 오후 최신 상태 — 웹에서 자동 프로필 만들기 → 확인 → 검수 (할 일 ①) 끝남
+
+사용자 지시(12-04): "일반 사용자가 프로필 없이 시작할 수 없는 문제를 해결해야 함 — 나중에 사용자가 점점 추가하거나 자동으로 '잘' 만들어지게". "이제부터 내 검토는 최소화하고 혼자 머지하고 다 할 것". 작업은 언제나 새 브랜치 → PR → `feat/auto-profile-no-seed`로 머지 (main·시연 8093은 사용자가 "잘 나온다"고 할 때만).
+
+- **웹 새 검수**: 파일(TC·화면설계서) → 시트 → 앱 주소 → **Step 4 앱 프로필** → 실행 환경. Step 4 기본은 "자동으로 만들기"(프로필 없이). 테스트 데이터(한 줄에 `이름=값`, 예 `query=inche`)와 고급 "씨앗 프로필"(비우면 씨앗 없이)을 받아 `POST /api/auto` → `tc.ts <TC> --auto --screen <고른 시트의 장들> --spec … --url … --run auto-<시각> [--profile 씨앗] [--data …]`. 끝나면 `GET /api/autos/<id>`가 `auto-report.json`+`auto-profile.local.json`을 확인 표로 바꿔 보여 줌(화면·진입 방법·진입 경로·화면 표시·콜아웃 연결, 못 들어간 화면, 배운 다른 이름). "확인 — 이 프로필로 검수"를 눌러야 시작 버튼이 켜짐(마지막으로 만든 프로필만, `acceptedAuto`). "가진 프로필 파일 쓰기"도 그대로 있음.
+  - 파일: `apps/web/server/autoRun.ts`(인자·확인 표, 순수), `apps/web/server/api.ts`(`/api/auto`, `/api/autos/:id`, `spawnTc` 공통화, Live.kind run/auto), `apps/web/src/autoProfile.ts`(상태, 순수), `apps/web/src/pages/AutoProfile.tsx`, `NewRun.tsx`.
+- **엔진(`tc.ts --auto`)**: `--profile` 없이 `--url`만으로 시작(빈 프로필 `blankProfile`, 언제나 씨앗 없이). `--data 이름=값`(여러 번, `parseTestData`), `--run auto-…`로 결과 폴더 이름 지정(`isAutoRunId`), `--screen 4,7`처럼 여러 장(`inChapter`). 기존 호출(`--profile` 있음)은 동작이 같음.
+- **검사**: `pnpm check` 통과(111파일·869테스트). 클라우드에서 웹 API(`/api/autos`, 입력 검사)와 새 검수 화면 그리기를 확인. **사용자 PC에서 실제 앱으로 웹 → 자동 프로필 → 검수 한 바퀴는 아직 안 돌림** — 다음 작업자가 PC에서 한 번 확인할 것(대상 앱 8091 켜고 Search 시트, 테스트 데이터 `query=inche`).
+- 씨앗 없이 만들면 지금 Search 약 10/23 (3차 측정). 이 점수를 올리는 것이 다음 일.
+
+**다음 할 일 (순서대로)**
+
+1. **PC에서 웹 한 바퀴 확인**: 위 흐름이 실제 앱·회사 자료로 끝까지 도는지 (확인 표가 맞게 보이는지, 확인 뒤 검수 결과).
+2. **씨앗 줄이기 / 씨앗 없는 품질 올리기** (아래 이전 상태의 2·3번): 지표 "씨앗·주어진 프로필을 쓴 화면 수" → 0, 씨앗 없이 Search 10/23 → 18/23. 측정 `QA_NO_SEED=1 bash tools/generality.sh 4 7`.
+3. **사용자가 점점 보완하기** (사용자 요구, 제안 단계): 확인 표에서 못 들어간 화면의 진입·못 이은 콜아웃의 요소를 사용자가 직접 고치거나 추가하고, 다시 만들 때 그 보완을 유지(예: 사용자 보완을 따로 파일에 두고 `--auto`가 씨앗처럼 덧씌움). 설계가 필요하니 결정로그 초안부터.
+
+### 2026-12-04 오전 상태 — 자동 프로필(씨앗 없이) 이어받는 작업자는 여기부터
+
+사용자 지시(12-04): "자동프로필은 인수인계해서 다른 AI가 만든다". 이전 작업자는 여기서 멈추고 시연 영상만 맡음.
+
+- **main = 02e70ed** (PR #53 Search 정확도, #54 웹 UI 단계 클릭, #55 키 동작 문장에서 다른 이름 배우기 `packages/planner/src/learnAliases.ts`). 시연 폴더(8093)에 배포됨.
+- **시연 8093은 자동 프로필로 돈다**: `web-settings.json`의 profile = `spikes/p0-8-e2e/auto-profile.local.json`(db 폴더 `out/auto-2026-12-04T05-30-53`에서 복사), spec = `spikes/p0-8-e2e/ux/Figma_basics-auto-qa-20261126T161335.json`. 되돌리기용 백업 `out/web-settings.before-auto-20261204.json`, 이전 `profile.local.json`은 그대로 둠.
+- **마지막 측정 (946556c, 자동 프로필, 로컬 AI 끔)**: Search 18/23 · 틀린 Pass 0 · 틀린 TC 16/16 · Settings 7/16 틀린 0.
+  - Fail 24(Back to Top ▲가 주간 인기 도시[0]로 감, TC는 추천 검색어[0] — 실제 앱·TC 차이로 확정), 확인 필요 10·31(Marquee 앱 약 1초 vs TC 2초, 사용자: 확인 필요로 둠), 34(사용자 TV 확인 대기), 미실행 7(4.1.1 진입 못 함, 가상 키보드).
+  - 배운 다른 이름: `등록된 콘텐츠 수 표기 영역 = 드롭다운`, `Recommended Keywords = 추천 검색어`. 아직 못 잇는 이름: Search!9#6 "검색 옵션", 58#2 "Recommend keyword", 58#3 "Back".
+- **자동 프로필은 아직 씨앗 프로필(`Downloads\profile-d.local.json`)에 기댐**: 앱 URL·대기 시간, GNB 메뉴 진입 틀, 공통 요소 3개, 4.3·4.4 진입. Search 7개 화면 중 3개가 씨앗을 씀.
+
+**다음 작업자 할 일 (순서대로)**
+
+1. **웹 UI에서 "자동 프로필 만들기 → 사용자 확인 → 검수"** — 사용자 지적(12-04): 웹 UI는 앱 프로필 칸이 필수인데 일반 사용자는 프로필을 만들 수 없음. 지금 웹 `startRun`(`apps/web/server/api.ts`)은 `tc.ts --profile …`만 부르고 `--auto`가 없음. 앱 URL·TC·화면설계서만 받아 `--auto`로 프로필을 만들고, 만든 화면·진입 경로·요소 연결 표를 보여 준 뒤 검수로 넘기는 흐름. 프로필 = "앱 지도"(화면·표시 조건·진입 경로·콜아웃→요소·다른 이름·테스트 데이터·대기 시간)이고 정확도를 높이는 메모가 아니라 실행에 필요한 것이라고 사용자에게 설명함.
+2. **씨앗 줄이기**: 지표 = "씨앗·주어진 프로필을 쓴 화면 수"(Search 3/7) → 0. 씨앗에서 빼야 할 것: URL·대기 시간(입력으로 받기), GNB 메뉴 틀, 공통 요소 3개, 4.3·4.4 진입.
+3. **씨앗 없는 브랜치 이어서**: `feat/auto-profile-no-seed`(이번에 main 02e70ed를 합침, `pnpm check` 통과 109파일·848테스트). 3차 측정 상태: Search 5개 화면 진입, 10/23, 틀린 TC 14/16, 틀린 Fail 38·45(4.5 진입 문제, `preferDataEntry`로 안 고쳐짐). 측정 `QA_NO_SEED=1 bash tools/generality.sh 4 7`(db 폴더, 약 22분). **main 머지·8093 배포 금지 — 사용자가 "잘 나온다"고 할 때만.**
+
+**알려진 문제**
+
+- Settings 30·31 가끔 흔들림: 입력 뒤 비동기 결과 전에 스냅숏을 찍던 것을 입력 대기·재시도로 고쳤으나 측정에서 재시도가 한 번도 안 일어나 증명 안 됨.
+- 4.2 진입 뒤 가상 키보드가 열린 채로 남음.
+- 집계: 판정 못 한 조건(null)은 단계 Pass를 막지 않음 → 판정 못 한 조건이 있는 Pass는 의심할 것(Search!24가 이 때문에 한때 잘못 Pass였음).
+- 결정로그 갱신 필요(사용자가 claude.ai 프로젝트로 옮김): learnAliases, 시연 자동 프로필 전환, Marquee 확인 필요 유지, Search!24 Fail 확정.
+
+- **방향 전환 (사용자 승인 2026-12-03 14:55 KST, 결정 초안 D-056 `/mnt/project-files/결정로그-초안/2026-12-03-씨앗없는자동프로필.md`)**:
+  Search 점수 올리기는 멈춤(PR #53은 열어 둠). 새 목표 = **씨앗 프로필 없이** 자동 프로필만으로 처음 보는 프로젝트가 끝까지 돌게 하고
+  ① 진입 ② 연결 ③ 판정을 따로 잰다. profile-d는 채점 정답으로만. 틀린 Pass 0 유지. 작업은 브랜치 `feat/auto-profile-no-seed`,
+  **main 머지·시연(8093) 배포 금지** — 사용자가 "잘 나올 때" 넣음. 측정: `QA_NO_SEED=1 bash tools/generality.sh 4 7`.
 
 - **지금 할 일 = 판넬에 적힌 기능을 전부 실제로 작동시키기** (사용자 지시 12-03 00:30: "시연은 Search만 하더라도 판넬 기능이 안 되면 사기", "범용성 확장은 잠시 멈추고 아예 구현 안 된 항목부터, 실제 TV는 맨 마지막"). 판넬 대비 상태:
   - ✅ 웹 대시보드·실시간 진행·결과 P/F 요약·결과 엑셀/보고서, Figma 플러그인, TC 조건 분해·코드 판정, 화면설계서 길 찾기·경로 계산·리모컨 조작(브라우저), TC 원본 P/F 기록, 진입·연결·판정 정확도 측정
@@ -234,6 +350,12 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 
 ## 7. 작업 기록 (최신이 위)
 
+- 2026-12-04 Claude: 씨앗 없이 Search 판정 22/23·같은 판정 19/23·틀린 Pass 0 (`feat/search-no-seed`). 제목=콜아웃 이름 이동(`titleEdges`), "있을 경우" 상태 화면(`stateEntry.ts`)으로 4.4·4.3 진입. 씨앗 있는 회귀 Search 18/23·틀린 TC 16/16·Settings 7/16 유지.
+- 2026-12-04 Claude: 로컬 AI 결과 노출 — 확인 필요 조건 AI 의견을 Issue Detail·report.md·웹 "로컬 AI가 한 일" 카드에, 확인 필요 조건 먼저 묻기, 웹 기본 교차 확인 켬(5분). 판정 규칙 변경 없음.
+- 2026-12-04 Claude: 할 일 ① 웹에서 자동 프로필 만들기 → 확인 → 검수. 프로필 없이 `--auto`(앱 주소·테스트 데이터만, 씨앗 없이), 웹 Step 4 "앱 프로필"(자동으로 만들기 기본, 확인 표, 확인해야 시작). `feat/web-auto-profile` → `feat/auto-profile-no-seed` 머지. PC 실제 한 바퀴는 아직.
+
+- 2026-12-04 Claude: 사용자 지시로 자동 프로필 작업을 다른 AI에 넘김. main 02e70ed를 `feat/auto-profile-no-seed`에 합치고(tc.ts 스냅숏·import, generality.sh, 이 파일 충돌 해결, `pnpm check` 통과) 0번 맨 위에 12-04 상태·다음 할 일을 적음.
+
 - 2026-12-04 Claude: 시연 웹 UI는 고정 프로필(profile.local.json)로 돌아 측정(자동 프로필)과 결과가 달랐음(시연 Pass 14). 사용자 결정: 연결을 고친 뒤 시연도 자동 프로필로. 자동 프로필은 TC의 "추천 검색어"를 영문 콜아웃 "Recommended Keywords"에 잇지 못해 Search!24 ▲ 등 key 조건 8개가 판정 없음(→ 단계 Pass로 셈, 측정 19/23이 부풀려짐). 고침: `learnAliases`(planner) — 화면설계서 키 동작 문장이 이름으로 못 찾은 대상을 키 방향 콜아웃으로 붙여 둔 것(estimate)을 모아, 같은 이름이 2문장 이상 같은 콜아웃을 가리키면(다른 쪽보다 많으면) 그 콜아웃의 다른 이름으로 배워 자동 프로필 aliases에 넣음. Search!24 ▲는 앱 소스상 맨 아래 섹션으로 보냄 → Fail이 맞음(11/27 사용자 판단과 같음). Marquee는 사용자 결정으로 확인 필요 유지(앱이 Enact 기본 marqueeDelay 1초).
 
 - 2026-12-03 Claude: c943f5c 측정 — Search 19/23(Search!24 Back to Top Pass), 틀린 Pass·Fail 0, 틀린 TC 16/16. Search!10·31 Marquee 시작 1.0·0.8초(TC 2초, 허용 오차 0.5초 밖 → 확인 필요, 허용 오차는 사용자 결정). Settings!30·31 틀린 Fail은 자동 프로필이 7.3.3·7.3.4를 글자 입력+확인 직후, 결과·"결과 없음" 안내가 뜨기 전에 찍은 것(바탕 7.3.1과 입력란 값만 다름) → 7.3.x 화면 표시가 backBtn으로 정해짐. 고침: 글자 입력으로 끝나는 진입은 바탕 화면과 값만 다르면 바뀔 때까지 기다리고(readyTimeoutMs) 안 되면 다시 들어감(reachRetries). 화면을 움직여 다시 찾은 콜아웃은 연결 채점도 그 화면으로(연결 표의 Back to Top '못 고름' 해소).
@@ -243,6 +365,16 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 - 2026-12-03 Claude: VKB 판정 PC 측정(b4f25ba): Search 18/23 — Search!3 새로 Pass, Search!9 틀린 Fail(“포커스 시 호출되지 않고”: 메뉴 진입 직후 입력란이 이미 입력 상태라 키보드가 닫힌 4.2 상태가 아님). 고침: OK 전 상태가 조건과 다르면 만들지 못한 것으로 보고 확인 불가(null). 근본은 4.2(VKB 닫힘) 진입이 키보드를 닫지 않는 것 — 다음 과제. Settings 30·31 틀린 Fail은 씨앗 없는 3차와 같은 흔들림(7.3.x detect가 backBtn으로 잡힘, 늦게 오는 목록) — 이번 수정과 무관, 재현성 과제.
 
 - 2026-12-03 Claude: 사용자 지시(22:03 KST, 곧 시연) — Search 완성 먼저, 가상 키보드 단계는 모두 Pass가 나와야 함. VKB 호출 조건을 "TV에서만"으로 넘기지 않고 판정: webOS는 입력란이 DOM 포커스를 받아 글자 입력 상태가 되면 VKB를 띄우므로 그 상태(`textFieldScript('read').editable`)로 본다(`keyboard.ts`): 진입 시 호출 → 지금 상태, OK 누를 경우 호출 → OK 뒤 상태, "포커스 시 호출되지 않고 OK 눌러야" → 전·후 둘 다, 재생 후 Back으로 돌아온 경우 → 확인 불가. "VKB 정책을 따름"(참조) → 입력란이 플랫폼 VKB를 쓰는 입력 상태면 Pass(정책 문서 내용은 보지 않음). Search!7(4.1.1 VKB 자동 완성)은 플랫폼 키보드가 그리는 목록이라 브라우저에서 판정 불가(TV 필요).
+
+- 2026-12-03 15:58 KST 사용자 요청으로 일시 중지(다른 업무). PC: 4차 측정(ee5ddee) 중단 — Search는 끝남(10/23, 틀린 Fail 38·45 그대로 → `preferDataEntry`로는 안 고쳐짐, 4.5 진입·②③ items 차이 확인 필요), Settings·틀린 TC는 못 돌림. Ollama 끔, DB 컨테이너 auto-qa-postgres-1 stop(삭제 안 함, 다시 켜기: `docker start auto-qa-postgres-1` 또는 `pnpm db:up`). 다음: 4차 auto-report로 4.5 진입이 바뀌었는지 확인 → 38·45, 그다음 4.3·4.7 진입.
+
+- 2026-12-03 Claude: 씨앗 없이 3차(73ad365): Search 들어간 화면 1→5(4.2·4.5·4.6·4.8 새로), 같은 판정 1→10/23, 틀린 TC 0→14/16, 틀린 Pass 0, 틀린 Fail 2(38·45). 원인: 4.5에 추천 항목 OK 길로 들어가 결과 내용이 달라 ②·③이 묶음+항목이 아닌 항목 선택자로 이어짐(씨앗 있을 땐 검색어 입력 길). 고침: 같은 앞 화면에서 오는 선이 여럿이면 시험 데이터를 넣는 길 먼저(`preferDataEntry`). Settings 30·31 흔들림은 같은 코드 재실행에서 원래대로 — 7.3.4(결과 없음) 화면 표시·가이드 문구 선택이 타이밍에 흔들림(재현성 과제, 남음).
+
+- 2026-12-03 Claude: 씨앗 없이 2차(873c68a): 첫 화면 표시 해결(Settings 못 들어간 화면 5→2), Search는 그대로 1/23 — 콜아웃 연결 비율이 여러 화면에서 100%로 같아 구별이 안 됨. 고침: 메뉴 화면이 막다르면(이동 지도 선·탭 진입 없음) 비율 하한을 넘는 화면 중 이동 지도로 가장 많은 장 화면에 닿는 화면으로 봄(`landing.ts` deadEndLanding).
+
+- 2026-12-03 Claude: 씨앗 없이 1차 측정(dab704c): 메뉴는 찾음(세로 7칸 중 시트 이름 6), Settings 6/16·틀린 Pass/Fail 0(씨앗 있을 때와 같음), Search 1/23(메뉴로 들어간 화면을 4.1로 둬서 이동 지도 선이 없음, 첫 화면 표시가 `:not(*)`로 남음). 고침: 메뉴로 들어간 뒤 장 화면마다 콜아웃 연결 비율을 재 뚜렷이 더 맞는 화면으로 봄(`landing.ts`), 씨앗 없으면 첫 화면도 고른 표시(`settleDetect` noSeed).
+
+- 2026-12-03 Claude: 씨앗 없는 자동 프로필 1차 (`feat/auto-profile-no-seed`) — `tc.ts --auto --no-seed`: 주어진 프로필은 정답으로만, 앱 주소·timing·testData만 가져옴. 첫 화면에서 시트 이름 글자 항목이 한 줄로 선 묶음을 메뉴로 찾아 진입(`menuDiscover.ts`). ① 진입 채점(정답 화면 표시가 보이는가, `entryGrade.ts`)을 자동 리포트·generality.txt에. `QA_NO_SEED=1`.
 
 - 2026-12-03 Claude: 판넬 기능 실제 구현 3 — 로컬 AI 해석·연결 보조(`--ai-assist`, `@auto-qa/llm` `askPicks`, `spikes/p0-8-e2e/aiAssist.ts`). 코드가 정하지 못한 곳만 보기 중에서 고르게 하고, 키 동작은 코드 추정과 같을 때만 확정, 연결은 코드 근접 후보 안·진입 경로 콜아웃 제외. PR #49 머지(교차 판정은 Search 불일치 0이라 방식 선택 보류, 기본 표시만).
 - 2026-12-03 Claude: 판넬 기능 실제 구현 2 — 코드·AI 교차 판정을 실행 흐름·DB·웹에(`--ai-check`). 사용자가 교차 판정 방식을 "Search로 둘 다 재고 정하기"로 고름(그 전 기본 표시만). 씨앗 프로필이 12-03 00:28 휴지통으로 갔다가 사용자가 Downloads로 복원함.
@@ -273,3 +405,5 @@ pnpm spike:tc-run "C:/Users/twin/Downloads/TC_testNN.xlsx" --profile spikes/p0-8
 - 2026-12-03 Claude: 사용자 지적("시트를 박아 두면 새 프로젝트 TC에서 안 됨")으로 새 검수 순서를 파일 → **TC에서 읽은 시트 고르기** → 앱 주소 → 실행 환경으로 바꾸고, 시트 목록을 읽지 못하거나 고르지 않으면 시작하지 않게 함(화면 4.x 대체 실행 없앰, 서버도 400). generality.sh Git Bash Node 경로 수정.
 - 2026-12-03 Claude: Search!34 틀린 Fail 두 원인 고침 — ① 콜아웃이 팝업 전체 하나뿐인 화면에서 키 문장의 따옴표 이름을 그 콜아웃 목업 글자 속 항목으로 읽어 제자리를 기대함 → 누르기 전 요소가 목록이 아니면 이름으로 다른 요소(팝업을 연 4.2 ⑤)를 찾음(`common.ts` checkSpecMove, `specMove.test.ts`) ② 켜고 끈 상태 결과는 늦게 그려지거나 사라질 수 있어 판정이 바뀔 쪽으로 `timing.consequenceWaitMs`(기본 5초)까지 기다림.
 - 2026-12-03 Claude: Search!34 남은 조건 — "이전 기록이 있을 경우 보여줌"에서 켜짐 뒤 영역이 아예 없으면 꺼 둔 동안 지워졌는지 가릴 수 없어 Fail 대신 확인 필요(`consequence.ts`). PC 자료: 꺼짐 뒤 4.2 재진입에서 영역 없음(Pass), 켜짐 뒤에도 없음 — 앱이 꺼짐에서 기록을 지우는 것으로 보임. generality.sh 기준 폴더가 없으면 비교를 건너뛰고 적음.
+- 2026-12-04 Claude: 검수 웹 화면 다듬기 — 이름 FocusProof, 로고·로컬 문구·footer 문구 삭제, 미리보기 확대 + 진행 중 단계 카드(단계 목록으로 전환, `focusedStep`), 결과 보고서 CSS. 웹만 바뀜.
+- 2026-12-04 Claude: 웹 화면 색 정리(PR #62)와 다크 모드(PR #64, 헤더 버튼·OS 설정 따름·선명한 채도). 웹만 바뀜.

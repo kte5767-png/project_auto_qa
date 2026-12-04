@@ -31,12 +31,20 @@ AI_ARGS=()
 # 로컬 AI 해석·연결 보조 (D-055 초안): QA_AI_ASSIST=1이면 자동 프로필·TC 실행 모두에 --ai-assist (코드가 정하지 못한 곳만 물음)
 ASSIST_ARGS=()
 [ "${QA_AI_ASSIST:-}" = "1" ] && ASSIST_ARGS=(--ai-assist --ai-model "${QA_AI_MODEL:-gemma4:e4b}")
+# 씨앗 없이 (결정로그 초안 2026-12-03-씨앗없는자동프로필): QA_NO_SEED=1이면 자동 프로필에 --no-seed. 씨앗 프로필(QA_SEED)은
+# 채점 정답으로만 쓴다 (① 진입·② 연결 채점, 앱 주소·테스트 데이터). 기준 실행(씨앗 있음)과의 차이 비교는 뜻이 없어 건너뛴다
+SEED_ARGS=()
+[ "${QA_NO_SEED:-}" = "1" ] && SEED_ARGS=(--no-seed)
 # 비교 기준 (12-02 머지 시점의 좋은 실행, out/에만 있음)
 BASE_SEARCH_PROFILE="${QA_BASE_SEARCH_PROFILE:-out/auto-2026-12-01T23-13-31}"
 BASE_SEARCH_RUN="${QA_BASE_SEARCH_RUN:-out/tc-2026-12-01T23-15-07}"
 BASE_SETTINGS_PROFILE="${QA_BASE_SETTINGS_PROFILE:-out/auto-2026-12-02T00-07-25}"
 # 기준 폴더가 이 out/에 없으면(다른 폴더에서 잰 경우) 비교를 건너뛰고 그 사실을 결과에 적는다 (QA_BASE_*로 경로를 준다)
 base_ok() {
+  if [ "${QA_NO_SEED:-}" = "1" ]; then
+    echo "$2 기준 비교 건너뜀: 씨앗 없이 잰 실행" >> out/generality.txt
+    return 1
+  fi
   [ -e "$1" ] && return 0
   echo "$2 기준 비교 건너뜀: 기준 $1 없음 (QA_BASE_* 환경 변수로 기준 실행 경로를 주세요)" >> out/generality.txt
   return 1
@@ -47,10 +55,10 @@ mkdir -p out
 for CH in "$@"; do
   TC="$DL/TC_gen-$CH.xlsx"
   cp "$TC_SRC" "$TC"
-  npx tsx tc.ts "$TC" --auto --screen "$CH" --profile "$SEED" --spec "$SPEC" "${IMG_ARGS[@]}" "${ASSIST_ARGS[@]}" > "out/gen-auto-$CH.log" 2>&1
+  npx tsx tc.ts "$TC" --auto --screen "$CH" --profile "$SEED" "${SEED_ARGS[@]}" --spec "$SPEC" "${IMG_ARGS[@]}" "${ASSIST_ARGS[@]}" > "out/gen-auto-$CH.log" 2>&1
   P=out/$(grep -o "auto-20[0-9T-]*" "out/gen-auto-$CH.log" | tail -1)
   echo "## chapter $CH profile $P" >> out/generality.txt
-  grep -E "^- 화면 [0-9]+개|^- 콜아웃 연결|로컬 AI (연결|해석) 보조|^  [0-9.]+ .*로컬 AI" "out/gen-auto-$CH.log" >> out/generality.txt
+  grep -E "^- 화면 [0-9]+개|^- 콜아웃 연결|^- ① 화면 진입|^메뉴 (찾음|를 찾지)|로컬 AI (연결|해석) 보조|^  [0-9.]+ .*로컬 AI" "out/gen-auto-$CH.log" >> out/generality.txt
   [ "$CH" = "4" ] && base_ok "$BASE_SEARCH_PROFILE/auto-profile.local.json" "Search 자동 프로필" && node tools/diff-profile.mjs "$BASE_SEARCH_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Search 자동 프로필 기준 대비 /' >> out/generality.txt
   [ "$CH" = "7" ] && base_ok "$BASE_SETTINGS_PROFILE/auto-profile.local.json" "Settings 자동 프로필" && node tools/diff-profile.mjs "$BASE_SETTINGS_PROFILE/auto-profile.local.json" "$P/auto-profile.local.json" | tail -1 | sed 's/^/Settings 자동 프로필 기준 대비 /' >> out/generality.txt
   cp "$TC_SRC" "$TC"

@@ -23,6 +23,8 @@ export interface FakeModel {
 	reply: (request: FakeChatRequest) => string;
 	/** 응답 하나의 가짜 소요 시간 (ms, 실제로 기다리지는 않음) */
 	evalMs?: number;
+	/** 응답을 실제로 이만큼 늦게 보낸다 (ms, 시간 초과 시험용) */
+	delayMs?: number;
 }
 
 export interface FakeOllama {
@@ -96,19 +98,25 @@ export async function startFakeOllama(models: readonly FakeModel[], version = '0
 						return send(500, { error: e instanceof Error ? e.message : String(e) });
 					}
 					const evalNs = (model.evalMs ?? 100) * 1e6;
-					return send(200, {
-						model: model.name,
-						created_at: new Date(0).toISOString(),
-						message: { role: 'assistant', content },
-						done: true,
-						done_reason: 'stop',
-						total_duration: evalNs + (wasLoaded ? 0 : 5e8),
-						load_duration: wasLoaded ? 0 : 5e8,
-						prompt_eval_count: 100,
-						prompt_eval_duration: 1e7,
-						eval_count: 20,
-						eval_duration: evalNs
-					});
+					const reply = (): void =>
+						send(200, {
+							model: model.name,
+							created_at: new Date(0).toISOString(),
+							message: { role: 'assistant', content },
+							done: true,
+							done_reason: 'stop',
+							total_duration: evalNs + (wasLoaded ? 0 : 5e8),
+							load_duration: wasLoaded ? 0 : 5e8,
+							prompt_eval_count: 100,
+							prompt_eval_duration: 1e7,
+							eval_count: 20,
+							eval_duration: evalNs
+						});
+					if (model.delayMs === undefined) return reply();
+					setTimeout(() => {
+						if (!res.destroyed) reply();
+					}, model.delayMs);
+					return;
 				}
 				default:
 					return send(404, { error: 'not found' });

@@ -3,13 +3,15 @@ import type { ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { basename, extname, join, resolve } from 'node:path';
+import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { normalize, readWorkbook, suggestProfile } from '@auto-qa/tc';
 import JSZip from 'jszip';
 import type { Plugin } from 'vite';
 import type { Run } from '../src/api';
 import { DbLink } from './db';
 import { aiArgs } from './runArgs';
+import { autoArgs, autoIdAt, autoReview, chaptersOf, isAutoId } from './autoRun';
+import type { AutoProfileFile, AutoReport, AutoRequest } from './autoRun';
 import { runFromRecord } from './dbRuns';
 import { profileScreenIds, sheetArgs, sheetChoices } from './sheets';
 import type { SheetChoice } from './sheets';
@@ -28,6 +30,7 @@ const SPIKE = join(ROOT, 'spikes/p0-8-e2e');
 const OUT = join(SPIKE, 'out');
 const SETTINGS = join(OUT, 'web-settings.json');
 const PROGRESS = 'progress.json';
+const AUTO_PROFILE = 'auto-profile.local.json';
 const LIVE_FRAME = 'live.jpg';
 
 /** 실시간 전달 설정 (판정과 무관) */
@@ -44,12 +47,13 @@ const STREAM = {
 
 interface Live {
 	child: ChildProcess;
+	/** run = TC 검수 (tc-…), auto = 자동 프로필 만들기 (auto-…). 한 번에 하나만 */
+	kind: 'run' | 'auto';
 	runId: string;
 	startedAt: string;
 	log: LogBuffer;
 	exitCode: number | null;
 	stopped: boolean;
-	args: RunRequest;
 }
 
 export interface RunRequest {
@@ -69,8 +73,18 @@ export interface RunRequest {
 	aiOnDisagree?: 'mark' | 'review';
 	/** 로컬 AI로 TC 해석 보조 (tc.ts --ai-assist) */
 	aiAssist?: boolean;
+	/** 교차 확인에 쓸 최대 시간(분, tc.ts --ai-budget-min) */
+	aiBudgetMin?: number;
 	/** 검수할 시트 (tc.ts --sheet). TC 파일에서 읽은 시트 이름만, 하나 이상 */
 	sheets?: string[];
+	/** 앱 프로필: auto = 앱 주소·TC·화면설계서로 자동으로 만들고 확인한 뒤 검수 (기본), file = 가진 프로필 파일 */
+	profileMode?: 'auto' | 'file';
+	/** 자동으로 만들 때 쓸 씨앗 프로필 (선택, 비우면 씨앗 없이) */
+	autoSeed?: string;
+	/** 자동으로 만들 때 테스트 데이터 (한 줄에 이름=값) */
+	testData?: string;
+	/** 마지막으로 만든 자동 프로필 폴더 (auto-…) */
+	autoId?: string;
 }
 
 let live: Live | null = null;
@@ -109,7 +123,8 @@ if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 const db = new DbLink(ROOT, OUT);
 
 /** 지금 이 서버가 실행 중인 검수 (DB 맞추기에서 빼고, 끝날 때 따로 저장) */
-const runningId = (): string | null => (live !== null && live.exitCode === null ? live.runId : null);
+const runningId = (): string | null =>
+	live !== null && live.kind === 'run' && live.exitCode === null ? live.runId : null;
 
 function send(res: ServerResponse, status: number, body: unknown): void {
 	res.statusCode = status;
@@ -179,6 +194,7 @@ function liveState(): unknown {
 		exitCode: live?.exitCode ?? null,
 		startedAt: live?.startedAt ?? null,
 		runId: live?.runId ?? null,
+		kind: live?.kind ?? null,
 		stopped: live?.stopped ?? false
 	};
 }
@@ -204,7 +220,8 @@ let heartbeat: ReturnType<typeof setInterval> | null = null;
 let ticking = false;
 
 async function currentRunId(): Promise<string | null> {
-	const own = live === null ? null : { runId: live.runId, running: live.exitCode === null };
+	// 자동 프로필 만들기는 TC 실행 폴더가 아니다 (검수 중 화면에는 로그만)
+	const own = live === null || live.kind !== 'run' ? null : { runId: live.runId, running: live.exitCode === null };
 	if (own?.running === true) return own.runId;
 	if (Date.now() - names.at > STREAM.listMs) names = { at: Date.now(), list: await runNames() };
 	return pickRunId(own, names.list);
@@ -318,28 +335,11 @@ function killTree(child: ChildProcess): void {
 	}
 }
 
-function startRun(args: RunRequest, sheetCli: readonly string[]): Live {
-	const runId = runIdAt(new Date());
-	const cli = [
-		'tsx',
-		'tc.ts',
-		args.tc,
-		'--profile',
-		resolve(ROOT, args.profile),
-		'--spec',
-		resolve(ROOT, args.spec),
-		'--run',
-		runId
-	];
-	if (args.url.trim() !== '') cli.push('--url', args.url.trim());
-	if (args.device === true) cli.push('--device');
-	else if (args.headed) cli.push('--headed');
-	if (args.overwrite) cli.push('--overwrite');
-	cli.push(...aiArgs(args));
-	cli.push(...sheetCli);
+/** tc.ts를 띄우고 출력을 실시간 로그로 (TC 검수·자동 프로필 만들기 공통) */
+function spawnTc(kind: Live['kind'], runId: string, cli: readonly string[]): Live {
 	// Windows에서 pnpm·npx는 .cmd라 셸로 띄운다. 인자는 따옴표로 감싼다.
 	// Windows 밖에서는 프로세스 묶음을 따로 만들어 중지할 때 아래 프로세스까지 끝낸다
-	const quoted = cli.map((a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a));
+	const quoted = ['tsx', 'tc.ts', ...cli].map((a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a));
 	const child = spawn('npx', quoted, {
 		cwd: SPIKE,
 		shell: true,
@@ -348,12 +348,12 @@ function startRun(args: RunRequest, sheetCli: readonly string[]): Live {
 	});
 	const state: Live = {
 		child,
+		kind,
 		runId,
 		startedAt: new Date().toISOString(),
 		log: new LogBuffer(STREAM.logLines),
 		exitCode: null,
-		stopped: false,
-		args
+		stopped: false
 	};
 	const push = (chunk: Buffer): void => {
 		const lines = state.log.push(chunk.toString('utf8'));
@@ -361,6 +361,42 @@ function startRun(args: RunRequest, sheetCli: readonly string[]): Live {
 	};
 	child.stdout?.on('data', push);
 	child.stderr?.on('data', push);
+	return state;
+}
+
+/** 자동 프로필 만들기 (tc.ts --auto). 끝나면 결과 폴더의 auto-report.json을 확인 화면이 읽는다 */
+function startAuto(runId: string, cli: readonly string[]): Live {
+	const state = spawnTc('auto', runId, cli);
+	state.child.on('close', (code) => {
+		const rest = state.log.end();
+		if (rest.length > 0) broadcast('log', { lines: rest, seq: state.log.seq });
+		state.exitCode = code ?? -1;
+		broadcast('live', liveState());
+	});
+	return state;
+}
+
+/** 자동 프로필 결과 → 확인 표. 아직 없으면(만드는 중·실패) null */
+async function readAutoReview(id: string): Promise<unknown> {
+	const dir = join(OUT, id);
+	const report = await readJson<AutoReport>(join(dir, 'auto-report.json'));
+	const profile = await readJson<AutoProfileFile>(join(dir, AUTO_PROFILE));
+	if (report === null || profile === null) return null;
+	const rel = relative(ROOT, join(dir, AUTO_PROFILE)).split(sep).join('/');
+	return autoReview(id, rel, report, profile);
+}
+
+function startRun(args: RunRequest, sheetCli: readonly string[]): Live {
+	const runId = runIdAt(new Date());
+	const cli = [args.tc, '--profile', resolve(ROOT, args.profile), '--spec', resolve(ROOT, args.spec), '--run', runId];
+	if (args.url.trim() !== '') cli.push('--url', args.url.trim());
+	if (args.device === true) cli.push('--device');
+	else if (args.headed) cli.push('--headed');
+	if (args.overwrite) cli.push('--overwrite');
+	cli.push(...aiArgs(args));
+	cli.push(...sheetCli);
+	const state = spawnTc('run', runId, cli);
+	const child = state.child;
 	void db.started({
 		id: runId,
 		tcFile: basename(args.tc),
@@ -423,10 +459,15 @@ export function autoQaApi(): Plugin {
 							headed: true,
 							overwrite: false,
 							device: false,
-							aiCheck: false,
+							// 시연 기본: 로컬 AI 교차 확인을 켠다 (Ollama가 없으면 실행 끝에 "연결 안 됨 · 건너뜀"만 표시)
+							aiCheck: true,
 							aiModel: 'gemma4:e4b',
+							aiBudgetMin: 5,
 							aiOnDisagree: 'mark',
 							aiAssist: false,
+							profileMode: 'auto',
+							autoSeed: '',
+							testData: '',
 							...saved
 						});
 						return;
@@ -489,6 +530,88 @@ export function autoQaApi(): Plugin {
 					}
 					if (req.method === 'GET' && parts[0] === 'live') {
 						send(res, 200, { ...(liveState() as object), log: live?.log.lines ?? [] });
+						return;
+					}
+					if (req.method === 'POST' && parts[0] === 'auto') {
+						// 자동 프로필 만들기: 앱 주소·TC·화면설계서(+선택 씨앗)로 tc.ts --auto
+						if (live !== null && live.exitCode === null) {
+							send(res, 409, { error: '이미 실행 중인 검수나 프로필 만들기가 있습니다' });
+							return;
+						}
+						const args = await body<AutoRequest>(req);
+						const tcPath = resolve(ROOT, args.tc);
+						const specPath = resolve(ROOT, args.spec);
+						const seed = (args.seed ?? '').trim();
+						const seedPath = seed === '' ? null : resolve(ROOT, seed);
+						const missing = [
+							[tcPath, 'TC 파일'],
+							[specPath, '화면설계서'],
+							...(seedPath === null ? [] : [[seedPath, '씨앗 프로필']])
+						].find(([p]) => !existsSync(p ?? ''));
+						if (missing !== undefined) {
+							send(res, 400, { error: `${missing[1]}이(가) 없습니다: ${missing[0]}` });
+							return;
+						}
+						let cli: string[];
+						const id = autoIdAt(new Date());
+						try {
+							if ((args.sheets ?? []).length === 0) throw new Error('검수할 시트를 하나 이상 고르세요');
+							const list = await readSheets(args.tc, '');
+							const known = new Set(list.map((x) => x.sheet));
+							const unknown = args.sheets.find((x) => !known.has(x));
+							if (unknown !== undefined) throw new Error(`TC 파일에 없는 시트입니다: ${unknown}`);
+							cli = autoArgs(
+								args,
+								{ tc: tcPath, spec: specPath, seed: seedPath },
+								chaptersOf(list, args.sheets),
+								id
+							);
+						} catch (e) {
+							send(res, 400, { error: e instanceof Error ? e.message : String(e) });
+							return;
+						}
+						await mkdir(OUT, { recursive: true });
+						// 새로 고쳐도 마지막으로 만든 프로필 확인 표를 다시 열 수 있게 설정에 남긴다
+						const saved = (await readJson<Partial<RunRequest>>(SETTINGS)) ?? {};
+						await writeFile(
+							SETTINGS,
+							JSON.stringify(
+								{
+									...saved,
+									tc: args.tc,
+									spec: args.spec,
+									url: args.url,
+									sheets: args.sheets,
+									profileMode: 'auto',
+									autoSeed: seed,
+									testData: args.testData ?? '',
+									autoId: id
+								},
+								null,
+								'\t'
+							)
+						);
+						live = startAuto(id, cli);
+						broadcast('live', liveState());
+						broadcast('log', { reset: true, lines: [], seq: 0 });
+						send(res, 200, { startedAt: live.startedAt, id });
+						return;
+					}
+					if (req.method === 'GET' && parts[0] === 'autos' && parts[1] !== undefined) {
+						// 자동 프로필 확인 표 (이 PC 안에서만 읽어 화면에)
+						const id = parts[1];
+						if (!isAutoId(id)) {
+							send(res, 400, { error: '자동 프로필 폴더 이름이 아닙니다' });
+							return;
+						}
+						const making = live !== null && live.kind === 'auto' && live.runId === id;
+						const review = await readAutoReview(id);
+						send(res, 200, {
+							id,
+							running: making && live?.exitCode === null,
+							exitCode: making ? (live?.exitCode ?? null) : null,
+							review
+						});
 						return;
 					}
 					if (req.method === 'POST' && parts[0] === 'run') {

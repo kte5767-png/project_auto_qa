@@ -26,6 +26,7 @@ import type {
 	ScreenGraph
 } from '@auto-qa/planner';
 import { draftCallouts } from './linkReport';
+import { PROFILE_FORMAT } from './profile';
 import type { AppProfile, ScreenDef } from './profile';
 import type { EntryStep } from './scenario';
 
@@ -109,6 +110,24 @@ export function seedOf(profile: AppProfile): AppProfile {
 	const rest: AppProfile = { ...profile, elements, screens: {} };
 	delete rest.aliases;
 	return rest;
+}
+
+/**
+ * 씨앗 없이 (결정로그 초안 2026-12-03-씨앗없는자동프로필): 사람이 고른 것은 하나도 쓰지 않는다 — 선택자·진입 경로·되돌리기 규칙·
+ * 로딩 표시·포커스 선택자·이름 대응 모두 뺀다. 남기는 것은 앱 주소, 수치 설정(timing), 테스트 데이터(앱 데이터를 알아야 하는 입력값,
+ * 예: 결과가 나오는 검색어 — TC처럼 사람이 주는 시험 입력이지 화면 연결이 아님)뿐이다
+ */
+export function noSeedOf(profile: AppProfile): AppProfile {
+	return {
+		format: profile.format,
+		version: profile.version,
+		name: profile.name,
+		url: profile.url,
+		...(profile.timing === undefined ? {} : { timing: profile.timing }),
+		...(profile.testData === undefined ? {} : { testData: profile.testData }),
+		elements: {},
+		screens: {}
+	};
 }
 
 /** 검색어: testData에 있으면 그것, 없으면 씨앗 진입 경로에서 확인까지 보낸 글자 (그대로 쓴 값만) */
@@ -218,9 +237,10 @@ export interface AutoPlanItem {
 	/**
 	 * auto: 이동 지도로 만든 진입, seed: 사람이 준 진입 (첫 화면, 또는 이동 지도로 못 가는 화면),
 	 * menu: TC "메뉴 -> 항목 선택"과 씨앗 메뉴 경로로 만든 진입, tab: 메뉴 화면에서 자기 콜아웃 ①로 (menuEntry.ts),
-	 * section: 메뉴 화면에서 ▼로 내려가 목업 배치가 맞는 섹션까지 (matchSections)
+	 * section: 메뉴 화면에서 ▼로 내려가 목업 배치가 맞는 섹션까지 (matchSections),
+	 * state: 참고로만 가리켜지는 "있을 경우" 상태 화면, 앞 화면에서 시험 데이터를 한 번 넣고 돌아옴 (stateEntry.ts)
 	 */
-	source: 'auto' | 'seed' | 'menu' | 'tab' | 'section';
+	source: 'auto' | 'seed' | 'menu' | 'tab' | 'section' | 'state';
 	edge: ScreenEdge | null;
 	note: string;
 }
@@ -319,9 +339,45 @@ export function limitPlan(plan: readonly AutoPlanItem[], keep: (screen: string) 
 	return plan.filter((p) => need.has(p.screen));
 }
 
-/** 화면 번호가 장(접두 번호) 안에 드는가: "4" → 4, 4.2, 4.2.1 */
+/** 화면 번호가 장(접두 번호) 안에 드는가: "4" → 4, 4.2, 4.2.1. 쉼표로 여러 장 ("4,7" → 4.x와 7.x, 웹에서 시트 여럿을 고를 때) */
 export const inChapter = (screen: string, prefix: string): boolean =>
-	screen === prefix || screen.startsWith(`${prefix}.`);
+	prefix
+		.split(',')
+		.map((p) => p.trim())
+		.some((p) => p !== '' && (screen === p || screen.startsWith(`${p}.`)));
+
+/**
+ * 프로필 없이 자동 프로필 만들기 (웹 "자동으로 만들기"): 앱 주소와 사람이 준 테스트 데이터만 든 빈 프로필.
+ * 씨앗 없이(noSeedOf)와 같은 모양이라 그대로 --no-seed로 만든다. 대기 시간은 기본값(DEFAULT_TIMING)
+ */
+export function blankProfile(url: string, testData: Readonly<Record<string, string>> = {}): AppProfile {
+	const u = url.trim();
+	if (!/^https?:\/\/\S+$/.test(u)) throw new Error(`앱 주소는 http:// 또는 https://로 시작해야 합니다: ${url}`);
+	return {
+		format: PROFILE_FORMAT,
+		version: 1,
+		name: '자동 프로필',
+		url: u,
+		...(Object.keys(testData).length === 0 ? {} : { testData: { ...testData } }),
+		elements: {},
+		screens: {}
+	};
+}
+
+/** --data 이름=값 (여러 번) → 테스트 데이터. 이름은 글자·숫자·_@.#- 만 (단계별 데이터 "query@4.5#3-1" 포함) */
+export function parseTestData(pairs: readonly string[]): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const pair of pairs) {
+		const at = pair.indexOf('=');
+		const name = at < 0 ? '' : pair.slice(0, at).trim();
+		if (!/^[\w@.#-]+$/.test(name)) throw new Error(`테스트 데이터는 이름=값 꼴이어야 합니다: ${pair}`);
+		out[name] = pair.slice(at + 1);
+	}
+	return out;
+}
+
+/** 자동 프로필 결과 폴더 이름 (웹이 정해 넘긴다): auto-로 시작하고 경로 글자가 없는 것만 */
+export const isAutoRunId = (id: string): boolean => /^auto-[\w-]+$/.test(id);
 
 /** 화면 표시 후보: 그 화면 콜아웃의 자동 선택자(하나로 좁혀지고 안정적인 것), 다음으로 화면 대부분을 덮는 포커스 묶음 */
 export function detectCandidates(
@@ -366,9 +422,22 @@ export function chooseDetects(
  */
 export function settleDetect(
 	choice: DetectChoice | null,
-	at: { current: string; from: string | null; fromDetect: string | null; given: string | null }
+	at: {
+		current: string;
+		from: string | null;
+		fromDetect: string | null;
+		given: string | null;
+		/** 씨앗 없이: 첫 화면도 씨앗 표시가 없으므로(탐색 중 표시뿐) 화면끼리 비교해 고른 표시를 쓴다 */
+		noSeed?: boolean;
+	}
 ): { detect: string; note: string } {
-	if (at.from === null) return { detect: at.current, note: '첫 화면은 씨앗 표시를 씀' };
+	if (at.from === null) {
+		if (at.noSeed !== true || at.current !== PENDING_DETECT)
+			return { detect: at.current, note: '첫 화면은 씨앗 표시를 씀' };
+		return choice === null
+			? { detect: at.current, note: '고르지 못함' }
+			: { detect: choice.selector, note: '첫 화면 (씨앗 없음): 화면끼리 비교해 고른 표시' };
+	}
 	if (choice !== null && at.fromDetect !== null && choice.sharedWith.includes(at.from))
 		return { detect: at.fromDetect, note: `앞 화면 ${at.from}과 구별되지 않아 앞 화면 표시를 함께 씀` };
 	if (choice !== null) return { detect: choice.selector, note: '' };

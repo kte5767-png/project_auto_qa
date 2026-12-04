@@ -106,6 +106,39 @@ export function pickItems(
 	return out;
 }
 
+/** 코드가 확인 필요로 둔 조건인데 AI에 묻지 않은 것과 그 이유 (리포트·웹에 "왜 AI 의견이 없나"를 남기려고) */
+export interface UnaskedReview {
+	key: string;
+	clause: string;
+	kind: string;
+	reason: string;
+}
+
+/** pickItems가 묻지 않는 확인 필요 조건과 이유 (순서 고정, 순수 함수) */
+export function unaskedReviews(
+	steps: readonly RunStepLite[],
+	options: ReviewOptions = DEFAULT_REVIEW_OPTIONS
+): UnaskedReview[] {
+	const out: UnaskedReview[] = [];
+	for (const s of steps) {
+		if (s.status === 'not-run') continue;
+		for (const r of s.results) {
+			if (r.verdict !== 'needs-review') continue;
+			let reason: string | null = null;
+			if (s.screenshot === null) reason = '이 단계 화면 캡처가 없음';
+			else if (!options.reviewKinds.includes(r.kind))
+				reason =
+					r.kind === 'motion'
+						? '움직임·시간 조건이라 정지 화면 캡처로는 판단할 수 없음'
+						: `${r.kind} 조건은 화면 캡처로 물을 수 없는 종류`;
+			else if (options.skipExplanations.some((w) => r.explanation.includes(w)))
+				reason = '목표 요소를 화면에서 찾지 못해 캡처가 그 상태라고 볼 수 없음';
+			if (reason !== null) out.push({ key: s.key, clause: r.clause, kind: r.kind, reason });
+		}
+	}
+	return out;
+}
+
 export function judgeCase(item: ReviewItem): JudgeCase {
 	return {
 		id: `${item.key}|${item.clause}`,

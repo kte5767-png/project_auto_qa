@@ -171,7 +171,7 @@ export function History() {
 											key={r.id}
 											className="click"
 											onClick={() => setSel(r.id)}
-											style={r.id === sel ? { background: '#eef4ff' } : undefined}
+											style={r.id === sel ? { background: 'var(--light)' } : undefined}
 										>
 											<td className="small">
 												{when(r.startedAt)}

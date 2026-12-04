@@ -2,7 +2,8 @@
  * 저장소 열기 (부수 효과: DB 연결). 연결한 뒤 마이그레이션을 적용한다.
  * 드라이버는 정적으로 가져온다: 웹 서버(Vite 설정)가 설정을 읽은 뒤에는 동적 import를 쓸 수 없다.
  */
-import { isAbsolute, resolve } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 import { describeDb, parseDatabaseUrl } from './config';
@@ -21,6 +22,11 @@ export interface OpenOptions {
 
 export const DEFAULT_OPEN_OPTIONS = { connectTimeoutMs: 3000 };
 
+/** 처음 쓰는 PC에는 데이터 폴더의 상위(.data)가 없다 — PGlite는 마지막 폴더만 만든다 */
+export async function prepareDataDir(dir: string): Promise<void> {
+	await mkdir(dirname(dir), { recursive: true });
+}
+
 async function client(config: DbConfig, options: OpenOptions): Promise<SqlClient> {
 	if (config.kind === 'postgres') {
 		const pool = new pg.Pool({
@@ -38,6 +44,7 @@ async function client(config: DbConfig, options: OpenOptions): Promise<SqlClient
 			: isAbsolute(config.dir)
 				? config.dir
 				: resolve(options.root ?? '.', config.dir);
+	if (dir !== undefined) await prepareDataDir(dir);
 	const db = dir === undefined ? new PGlite() : new PGlite(dir);
 	await db.waitReady;
 	return pgliteClient(db);

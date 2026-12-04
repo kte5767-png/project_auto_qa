@@ -50,8 +50,17 @@ describe('reportHtml', () => {
 	const files = new Set(['S-2.png', 'S-3.png', 'S-3-ok-after.png']);
 	const html = reportHtml(RUN, (n) => files.has(n));
 
+	it('요약 카드·분포 막대·목차가 있고 판정 색이 단계 카드에 붙는다', () => {
+		expect(html).toContain('<div class="sum">');
+		expect(html).toContain('<div class="dist">');
+		expect(html).toContain('<nav class="toc">');
+		expect(html).toMatch(/<section class="step (pass|fail|needs-review|not-run)">/);
+		expect(html).toContain('.step.fail{border-left-color:var(--fail)}');
+	});
+
 	it('확인 필요는 캡처와 이유·확인한 방법·직접 확인 방법', () => {
-		const review = html.slice(html.indexOf('<h2>확인 필요</h2>'), html.indexOf('<h2>실패</h2>'));
+		const review = html.slice(html.indexOf('<h2 id="sec-review">'), html.indexOf('<h2 id="sec-fail">'));
+		expect(review).toContain('<section class="step needs-review">');
 		expect(review).toContain('captures/S-3.png');
 		expect(review).toContain('captures/S-3-ok-after.png');
 		expect(review).not.toContain('S-3-ok-before.png');

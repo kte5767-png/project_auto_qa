@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { KEY_LABEL, STATUS_LABEL, api, counts, duration, finalStatus, labelOf, runMs, when } from '../api';
 import type { Run, Step, StepHistoryEntry, StepStatus } from '../api';
 import { go } from '../App';
-import { CROSS_CHIP, aiText, crossFor, itemRelation, runCrossText } from '../cross';
+import { aiText, aiWork, crossFor, isReviewOpinion, itemRelation, runCrossText, stepCrossChip } from '../cross';
 import { reviewGuide } from '../review';
 import type { ReviewGuide } from '../review';
 import { Chip, Deco, DistBar, SectionTitle } from '../ui';
@@ -92,8 +92,7 @@ export function Result({ id, step: wanted = null }: { id: string | null; step?: 
 					<div className="eyebrow">QA REPORT</div>
 					<h1>검수 결과</h1>
 					<p className="sub">
-						<b style={{ color: 'var(--navy)' }}>{run.tc}</b> · {when(run.startedAt)} · 소요{' '}
-						{duration(runMs(run))} · 브라우저 · {run.url}
+						<b>{run.tc}</b> · {when(run.startedAt)} · 소요 {duration(runMs(run))} · 브라우저 · {run.url}
 					</p>
 					{run.storedIn !== undefined && run.storedIn !== null && (
 						<p className="small" style={{ margin: '6px 0 0' }}>
@@ -127,6 +126,8 @@ export function Result({ id, step: wanted = null }: { id: string | null; step?: 
 					</a>
 				</div>
 			</div>
+
+			<AiWorkCard run={run} onPick={setSel} />
 
 			<div className="stats">
 				{stat('pass', '통과', '✓', c.pass, `${pct(c.pass)}% · 전체 ${total}단계`)}
@@ -172,6 +173,15 @@ export function Result({ id, step: wanted = null }: { id: string | null; step?: 
 											<li key={i}>{r}</li>
 										))}
 									</ul>
+									{(s.cross?.items ?? []).filter(isReviewOpinion).map((i, n) => (
+										<div key={n} className="small" style={{ marginTop: 4 }}>
+											<span className="chip running">로컬 AI 의견</span> {i.clause} —{' '}
+											{aiText(i.ai)}
+											{i.ai !== null && i.ai.reason !== '' && (
+												<span className="muted"> · {i.ai.reason}</span>
+											)}
+										</div>
+									))}
 									<div className="small muted" style={{ marginTop: 6 }}>
 										{g.method[0]} · 단계 상세에서 확인 방법 보기
 									</div>
@@ -273,10 +283,10 @@ export function Result({ id, step: wanted = null }: { id: string | null; step?: 
 							<Chip status={finalStatus(run, step)} />
 							{step.cross !== undefined && (
 								<span
-									className={`chip ${CROSS_CHIP[step.cross.status].cls}`}
+									className={`chip ${stepCrossChip(step.cross).cls}`}
 									title={`로컬 AI ${step.cross.model}`}
 								>
-									{CROSS_CHIP[step.cross.status].text}
+									{stepCrossChip(step.cross).text}
 								</span>
 							)}
 							<span className="small muted" style={{ marginLeft: 'auto' }}>
@@ -434,12 +444,90 @@ const RELATION: Record<ReturnType<typeof itemRelation>, string> = {
 	unknown: '판단 불가'
 };
 
+/**
+ * 로컬 AI가 이 실행에서 한 일 (결과 맨 위). 판정은 코드가 했고, AI는 같은 화면을 따로 보고 일치 여부와
+ * 확인 필요 조건에 대한 의견을 냈다 (AI 혼자 Pass 확정 없음)
+ */
+function AiWorkCard({ run, onPick }: { run: Run; onPick: (key: string) => void }) {
+	const w = aiWork(run.steps, run.cross);
+	if (!w.enabled)
+		return (
+			<div className="card small" style={{ margin: '14px 0', padding: '12px 18px' }}>
+				<b style={{ color: 'var(--navy)' }}>로컬 AI</b>{' '}
+				<span className="muted">
+					이 실행은 로컬 AI 교차 확인을 끈 채 돌았습니다 · 새 검수에서 &quot;로컬 AI 교차 확인&quot;을 켜면
+					확인 필요 단계에 AI 의견이 붙습니다
+				</span>
+			</div>
+		);
+	return (
+		<div className="card" style={{ margin: '14px 0', padding: '14px 18px' }}>
+			<div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+				<b style={{ color: 'var(--navy)' }}>로컬 AI가 한 일</b>
+				<span className={`chip ${w.connected ? 'running' : 'waiting'}`}>
+					{w.connected ? `${w.model ?? ''} · 이 PC 안에서만` : '연결 안 됨 · 건너뜀'}
+				</span>
+			</div>
+			{!w.connected ? (
+				<div className="small muted" style={{ marginTop: 6 }}>
+					{w.error ?? '로컬 AI(Ollama)에 연결하지 못해 묻지 않았습니다'} · 판정은 코드대로입니다
+				</div>
+			) : (
+				<>
+					<div className="small" style={{ marginTop: 8 }}>
+						조건 {w.asked}/{w.planned}개를 화면 캡처와 함께 따로 물었습니다 — 코드와 일치 <b>{w.agree}</b> ·
+						불일치 <b className={w.disagree > 0 ? 'verdict-fail' : ''}>{w.disagree}</b> · 확인 필요 조건
+						의견 <b>{w.opinions.length}</b> · 판단 불가 {w.uncertain}
+						{w.changed.length > 0 && <> · 불일치라 확인 필요로 바꾼 단계 {w.changed.join(', ')}</>}
+					</div>
+					{w.opinions.length > 0 && (
+						<ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18, lineHeight: 1.6 }}>
+							{w.opinions.map((o, n) => (
+								<li key={n}>
+									<a
+										href="#"
+										style={{ color: 'var(--blue)' }}
+										onClick={(e) => {
+											e.preventDefault();
+											onPick(o.key);
+										}}
+									>
+										{o.key}
+									</a>{' '}
+									<b>{o.clause}</b> — AI {o.text}
+									{o.reason !== '' && <span className="muted"> · {o.reason}</span>}
+								</li>
+							))}
+						</ul>
+					)}
+					{w.notAsked.length > 0 && (
+						<div className="small muted" style={{ marginTop: 8 }}>
+							확인 필요지만 AI에 묻지 않은 조건 {w.notAsked.length}개:
+							<ul style={{ margin: '4px 0 0', paddingLeft: 18, lineHeight: 1.6 }}>
+								{w.notAsked.map((n, k) => (
+									<li key={k}>
+										{n.key} <b>{n.clause}</b> — {n.reason}
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
+					<div className="small muted" style={{ marginTop: 6 }}>
+						AI 의견은 참고용입니다. 확인 필요 단계는 AI가 통과로 봐도 확인 필요로 남깁니다 · 의견은 결과 TC
+						엑셀 이유 칸에도 [로컬 AI 의견]으로 적었습니다
+					</div>
+				</>
+			)}
+		</div>
+	);
+}
+
 /** 단계의 코드·AI 교차 확인: 조건마다 코드 판정, 로컬 AI 답과 근거 */
 function CrossCard({ cross }: { cross: NonNullable<Step['cross']> }) {
 	return (
 		<div className="card" style={{ marginTop: 14 }}>
 			<b style={{ color: 'var(--navy)' }}>코드·AI 교차 확인</b>{' '}
-			<span className={`chip ${CROSS_CHIP[cross.status].cls}`}>{CROSS_CHIP[cross.status].text}</span>
+			<span className={`chip ${stepCrossChip(cross).cls}`}>{stepCrossChip(cross).text}</span>
 			<div className="small muted" style={{ marginTop: 6 }}>
 				이 PC의 로컬 모델 {cross.model}에 화면 캡처와 조건만 따로 물었습니다 (코드 설명은 주지 않음)
 				{cross.changed ? ' · 불일치라 확인 필요로 바꿨습니다' : ' · TC 판정은 코드대로입니다'}
